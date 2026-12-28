@@ -1,11 +1,94 @@
 # Wayang Studio
 
-Software animasi 2D untuk Windows. Jalan tanpa internet, semua file tersimpan di laptop.
+Software animasi 2D untuk Windows. Masukkan rekaman dialog dan gambar, gerakkan tokohnya seperti wayang, lalu export jadi MP4. Aplikasinya jalan tanpa internet dan semua file tersimpan di laptop.
 
-**Buka aplikasi:** `release\Wayang Studio-win32-x64\Wayang Studio.exe`
-Kalau mau dipindah, pindahkan satu folder `Wayang Studio-win32-x64` utuh. Windows mungkin menampilkan peringatan saat pertama dibuka di laptop lain, karena aplikasinya belum ditandatangani.
+![Cuplikan film yang dibuat dan diexport dengan Wayang Studio](docs/gambar/cuplikan.gif)
 
-**Lokasi project:** `Documents\Wayang Studio\<judul>`. Untuk backup, salin folder itu. Project tersimpan otomatis.
+![Layar utama: bahan di kiri, panggung di tengah, pengaturan di kanan, timeline di bawah](docs/gambar/editor.png)
+
+**Isi halaman ini:** [Install](#install) · [Pakai di laptop lain](#pakai-di-laptop-lain) · [Mulai cepat](#mulai-cepat) · [Alur kerja](#alur-kerja) · [Membuat wayang](#membuat-wayang-dari-gambar-ai) · [Pintasan](#pintasan) · [Kalau ada masalah](#kalau-ada-masalah)
+
+## Install
+
+Repo ini berisi kode sumbernya, jadi file `.exe` dibuat sendiri satu kali. Internet hanya dibutuhkan saat install.
+
+**Kebutuhan:** Windows 10 atau 11 64-bit, dan ruang kosong sekitar 2 GB.
+
+**1. Pasang tiga alat ini.** Buka PowerShell, lalu jalankan satu per satu. Lewati yang sudah ada.
+
+```powershell
+winget install --id Git.Git -e
+```
+
+```powershell
+winget install --id OpenJS.NodeJS.LTS -e
+```
+
+```powershell
+winget install --id Gyan.FFmpeg -e
+```
+
+Tutup PowerShell, lalu buka lagi supaya alat yang baru dipasang terbaca. Node.js minimal versi 22.12.
+
+**2. Ambil kodenya dan buat aplikasinya.**
+
+```powershell
+git clone https://github.com/noukyflood/wayang-studio.git
+cd wayang-studio
+npm.cmd install
+npm.cmd run package
+```
+
+**3. Buka aplikasinya** di folder `release\Wayang Studio-win32-x64`, file `Wayang Studio.exe`. Klik kanan file itu untuk membuat shortcut ke desktop.
+
+**Memperbarui ke versi terbaru:** tutup aplikasinya, lalu jalankan ini di folder `wayang-studio`. Project yang sudah dibuat tidak ikut berubah.
+
+```powershell
+git pull
+npm.cmd install
+npm.cmd run package
+```
+
+## Pakai di laptop lain
+
+Laptop kedua **tidak perlu** Git, Node.js, FFmpeg, atau internet. Semuanya sudah ada di dalam folder aplikasi.
+
+### Memindahkan aplikasinya
+
+1. Di laptop pertama, klik kanan folder `Wayang Studio-win32-x64`, lalu buat ZIP. Ukurannya sekitar 320 MB, dan 660 MB setelah diekstrak.
+2. Pindahkan lewat flashdisk, hard disk, atau Google Drive.
+3. Di laptop kedua, **ekstrak dulu** ke folder biasa, misalnya `D:\Wayang Studio`. Jangan dibuka langsung dari dalam ZIP.
+4. Buka `Wayang Studio.exe`.
+
+Pindahkan foldernya utuh. File `.exe` tidak bisa jalan sendirian. Saat pertama dibuka, Windows mungkin menampilkan "Windows protected your PC" karena aplikasinya belum ditandatangani. Kalau foldernya memang dari laptop lu sendiri, klik `More info`, lalu `Run anyway`.
+
+### Memindahkan project
+
+Tiap project adalah satu folder di `Documents\Wayang Studio\<judul>`, lengkap dengan audio, gambar, dan tokohnya.
+
+1. Tutup project di laptop pertama, lalu salin foldernya.
+2. Taruh di laptop kedua, paling rapi di `Documents\Wayang Studio`.
+3. Di layar awal, klik `Buka folder lain`, lalu pilih folder project itu.
+
+Jangan mengedit project yang sama di dua laptop bersamaan, karena perubahannya tidak digabung. Untuk backup, cukup salin folder project.
+
+Gerakan buatan sendiri disimpan terpisah. Kalau mau ikut dibawa, tutup aplikasinya, lalu salin `%APPDATA%\Wayang Studio\gerakan.json` ke lokasi yang sama di laptop kedua. File ini menggantikan gerakan buatan sendiri yang sudah ada di sana.
+
+## Mulai cepat
+
+![Layar awal untuk membuat atau membuka project](docs/gambar/beranda.png)
+
+Coba ini dulu untuk mengenal aplikasinya, sekitar 5 menit:
+
+1. Isi judul, lalu klik `Buat project`.
+2. Klik `+ MP3 / WAV` dan pilih rekaman suara pendek.
+3. Klik `+ Gambar` di Background dan pilih gambar latar.
+4. Klik `+ Tokoh`, lalu pilih `Bima`. Tarik tokohnya ke posisi yang pas.
+5. Klik rekaman di timeline, tempel naskahnya, lalu klik `Buat lipsync`.
+6. Klik Bima, lalu pilih gerakan di panel `Gerakan` dan wajah di panel `Emosi`.
+7. Tekan Spasi untuk melihat hasilnya, lalu klik `Export MP4`.
+
+Project tersimpan otomatis selama dikerjakan.
 
 ## Alur kerja
 
@@ -42,9 +125,13 @@ Sari: Jangan dibuka pintunya.
 Narator: Malam itu, tidak ada yang tidur.
 ```
 
+![Lipsync dua tokoh dari satu rekaman](docs/gambar/lipsync.png)
+
 Tiap tokoh hanya bicara di barisnya sendiri. Nama harus sama dengan nama tokoh di adegan. Nama lain, misalnya Narator, dianggap suara luar.
 
 ## Gerakan siap pakai
+
+![Memasang gerakan bicara dari panel Gerakan](docs/gambar/gerakan.png)
 
 Pilih tokohnya, taruh playhead di titik mulai, lalu klik gerakannya di panel `Gerakan`. Playhead pindah ke akhir gerakan, jadi gerakan berikutnya bisa langsung disambung: jalan, duduk, bicara.
 
@@ -58,6 +145,10 @@ Hasilnya keyframe biasa, jadi tetap bisa diubah satu per satu. Gerakan baru meng
 
 ## Suasana
 
+![Berjalan dengan senter di malam hari](docs/gambar/senter.png)
+
+![Paket suasana hujan badai](docs/gambar/badai.png)
+
 Klik `Suasana` di timeline. Ada enam paket siap pakai, atau tambah satu per satu: malam, senter, lampu, lampu berkedip, petir, hujan, kabut, debu, tepi gelap, dan butiran film.
 
 - **Senter** mengikuti arah tangan yang memegangnya. Klik `Angkat lengannya` supaya lengan terangkat selama senter menyala, juga sambil jalan.
@@ -70,6 +161,8 @@ Efeknya gambar saja. Suara hujan dan petir dimasukkan sendiri sebagai audio.
 
 ## Subtitle
 
+![Subtitle dengan kata yang sedang diucapkan diberi warna](docs/gambar/subtitle.png)
+
 1. Klik rekaman di timeline dan isi teks dialognya.
 2. Klik `Buat subtitle`. Waktunya mengikuti suara, ejaannya mengikuti naskah, dan nama tokoh tidak ikut tampil.
 3. Betulkan teks atau waktunya dengan mengklik baloknya di timeline.
@@ -78,11 +171,21 @@ Untuk film dengan banyak adegan, buka panel `Subtitle` lalu klik `Semua adegan`.
 
 Saat export, subtitle bisa ditempel di gambar, disimpan sebagai file `.srt` untuk YouTube, atau dua-duanya.
 
+![Pilihan export MP4](docs/gambar/export.png)
+
+Untuk Shorts, Reels, dan TikTok, pilih bentuk 9:16 saat membuat project.
+
+![Project tegak 9:16 dengan subtitle huruf besar](docs/gambar/tegak.png)
+
 ## Emosi
+
+![Dua belas emosi di panel Emosi](docs/gambar/emosi.png)
 
 Pilih tokohnya, lalu klik wajahnya atau tekan `1` sampai `9` dan `0`. Tombol angka juga bisa ditekan sambil suara diputar, jadi emosi bisa dipasang sambil mendengarkan.
 
 ## Kamera
+
+![Bidikan setengah badan yang pelan-pelan mendekat](docs/gambar/kamera.png)
 
 Pilih `Kamera` di timeline.
 
@@ -91,6 +194,10 @@ Pilih `Kamera` di timeline.
 - **Manual:** geser panggung untuk memindah, scroll untuk zoom.
 
 ## Membuat wayang dari gambar AI
+
+Klik `+ Tokoh`, isi namanya, lalu klik `Buat wayang`.
+
+![Menambah tokoh dari gambar sendiri atau tokoh bawaan](docs/gambar/tokoh.png)
 
 Di layar pembuat wayang ada tombol `Prompt untuk AI generator`. Salin prompt itu dan ganti ciri tokohnya. Paling enak satu gambar berisi 4 sudut sekaligus: depan, 3/4, samping, belakang.
 
@@ -103,10 +210,28 @@ Supaya potongannya rapi:
 Langkahnya untuk tiap sudut:
 
 1. **Gambar.** Latar dihapus otomatis. Kalau ada yang tertinggal, misalnya di antara kaki, klik `Buang sisa latar` lalu klik areanya.
+
+   ![Satu gambar berisi empat sudut tokoh](docs/gambar/wayang-1-gambar.png)
+
 2. **Sendi.** Titik ditebak otomatis. Geser yang kurang pas.
+
+   ![Titik sendi yang ditebak otomatis](docs/gambar/wayang-2-sendi.png)
+
 3. **Potongan.** Rapikan dengan kuas kalau perlu.
+
+   ![Potongan lengan atas yang terpilih](docs/gambar/wayang-3-potongan.png)
+
 4. **Wajah.** Mata dan mulut di gambar ditutup, lalu diganti wajah yang bisa berekspresi.
+
+   ![Mengatur letak mata dan mulut](docs/gambar/wayang-4-wajah.png)
+
 5. **Tes gerak**, lalu `Simpan sudut`.
+
+   ![Mencoba gerakan wayang sebelum disimpan](docs/gambar/wayang-5-tes.png)
+
+Setelah semua sudut disimpan, tokohnya bisa dipakai seperti tokoh bawaan.
+
+![Tokoh buatan sendiri di panggung](docs/gambar/wayang-6-panggung.png)
 
 ## Titik kendali di panggung
 
@@ -132,13 +257,24 @@ Langkahnya untuk tiap sudut:
 | Delete | Hapus yang dipilih |
 | Ctrl+scroll di timeline | Perbesar atau perkecil timeline |
 
+## Kalau ada masalah
+
+| Masalah | Solusi |
+| --- | --- |
+| `git`, `npm`, atau `ffmpeg` tidak dikenali | Tutup PowerShell dan buka lagi. Kalau masih sama, ulangi pemasangan alatnya. |
+| `npm run package` berhenti di bagian `where ffmpeg` | FFmpeg belum terpasang. Cek dengan `ffmpeg -version`. |
+| `running scripts is disabled on this system` | Pakai `npm.cmd`, bukan `npm`, seperti di contoh atas. |
+| `npm run package` gagal karena file sedang dipakai | Tutup Wayang Studio dulu, lalu ulangi. |
+| Aplikasi tidak terbuka di laptop lain | Pastikan ZIP sudah diekstrak dan foldernya disalin utuh. |
+| Project tidak muncul di layar awal | Klik `Buka folder lain`, lalu pilih folder yang berisi `project.json`. |
+| Bibir kurang pas dengan suara | Tulis naskah persis seperti yang diucapkan, lalu klik `Buat lipsync` lagi. |
+
 ## Untuk pengembangan
 
-Kebutuhan: Windows, Node.js, dan FFmpeg yang bisa dipanggil dari terminal (`ffmpeg -version`). FFmpeg tidak disertakan di repo karena ukurannya, dan disalin otomatis ke `vendor` saat `npm run package`. File `.exe` juga tidak ada di repo, jadi dibuat sendiri dengan perintah di bawah.
+FFmpeg tidak ada di repo karena ukurannya melewati batas GitHub. `npm run package` menyalinnya dari FFmpeg yang terpasang di laptop ke `vendor\ffmpeg`.
 
-- `npm install` sekali di awal
 - `npm start` menjalankan dari kode
 - `npm test` dan `npm run typecheck` untuk pemeriksaan cepat
 - `npm run package` membuat ulang folder `release`
 
-Alat bawaan: FFmpeg (GPL) dan Rhubarb Lip Sync (MIT). Lisensinya ada di `vendor`.
+Alat bawaan: FFmpeg (GPL) dan Rhubarb Lip Sync (MIT). Lisensinya ada di `vendor`. Tokoh, latar, dan suara di gambar contoh dibuat khusus untuk halaman ini.
