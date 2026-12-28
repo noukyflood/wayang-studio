@@ -43,8 +43,22 @@ export interface Asset { id: ID; name: string; kind: 'image' | 'audio' | 'part';
 
 export interface Part { id: ID; bone: Bone; assetId: ID; x: number; y: number; w: number; h: number; z: number; shade?: number; hidden?: boolean }
 
-/** Wajah digambar aplikasi di atas kepala, jadi emosi dan lipsync jalan untuk semua tokoh. */
+export type EyeStyle = 'bulat' | 'anime' | 'lentik' | 'sipit' | 'titik'
+export type BrowStyle = 'biasa' | 'tebal' | 'tipis' | 'tanpa'
+export type MouthStyle = 'biasa' | 'bibir' | 'tipis'
+export interface ArtBox { assetId: ID; x: number; y: number; w: number; h: number }
+export interface Area { x: number; y: number; w: number; h: number }
+export type MouthSlot = 'tutup' | 'A' | 'I' | 'U' | 'E' | 'O'
+export const MOUTH_SLOTS: MouthSlot[] = ['tutup', 'A', 'I', 'U', 'E', 'O']
+/** Satu gambar kepala dari lembar ekspresi, sudah sejajar dengan kepala wayang. name sama di semua sudut, jadi emosi tetap waktu sudut berganti. */
+export interface FaceArt extends ArtBox { id: ID; name: string; use: 'penuh' | 'mata' | 'mulut'; eyes?: Area; mouth?: Area; blink?: ArtBox }
+export interface FaceSet { on: boolean; base: ID; arts: FaceArt[]; say: Partial<Record<MouthSlot, ID>>; pad: number }
+
+/** Wajah digambar aplikasi di atas kepala, jadi emosi dan lipsync jalan untuk semua tokoh. Kalau art menyala, kepalanya diganti gambar ekspresi. */
 export interface FaceRig {
+  eyeStyle?: EyeStyle; iris?: string; browStyle?: BrowStyle; mouthStyle?: MouthStyle; lip?: string
+  clean?: ArtBox // potongan wajah yang mata, alis, dan mulut aslinya sudah dihapus
+  art?: FaceSet
   show: boolean
   z: number
   eyes: Pt // titik tengah di antara dua mata
@@ -74,8 +88,9 @@ export interface KeyBase { f: number; ease?: Ease }
 export interface TransformKey extends KeyBase { x: number; y: number; scale: number; rot: number; opacity: number }
 export interface PoseKey extends KeyBase { r: Partial<Record<Bone, number>>; hx: number; hy: number }
 export interface ViewKey extends KeyBase { view: ViewName; flip: boolean }
-export type EmotionName = 'netral' | 'senang' | 'sedih' | 'marah' | 'takut' | 'kaget' | 'curiga' | 'jijik' | 'ngantuk' | 'tertawa' | 'menangis' | 'ngeri'
-export interface EmotionKey extends KeyBase { emo: EmotionName; amount: number; gx: number; gy: number }
+export type EmotionName = 'netral' | 'senang' | 'sedih' | 'marah' | 'takut' | 'kaget' | 'curiga' | 'jijik' | 'ngantuk' | 'tertawa' | 'menangis' | 'ngeri' | 'malu' | 'berpikir' | 'bingung' | 'sinis' | 'lega' | 'genit'
+/** emo: nama emosi bawaan atau nama ekspresi buatan sendiri. eyes dan mouth: ambil mata atau mulut dari ekspresi lain. */
+export interface EmotionKey extends KeyBase { emo: string; amount: number; gx: number; gy: number; eyes?: string; mouth?: string }
 export interface MouthKey extends KeyBase { v: Viseme }
 export interface CameraKey extends KeyBase { x: number; y: number; zoom: number; rot: number; shake: number }
 

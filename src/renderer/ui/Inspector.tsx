@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { textToWords } from '../../shared/align'
 import { parseScript, sameName, spokenText } from '../../shared/script'
-import { clipDur, clipIn, VIEW_LABEL, VIEWS, VISEMES, type ActorLayer, type AudioClip, type Ease, type EmotionName, type FaceRig, type ID, type Viseme } from '../../shared/types'
+import { clipDur, clipIn, VIEW_LABEL, VIEWS, VISEMES, type ActorLayer, type AudioClip, type Character, type Ease, type EmotionKey, type FaceRig, type ID, type Viseme } from '../../shared/types'
 import { applyMove, applyShot, frameShot, type Framing, type Move } from '../core/camera'
-import { emotionParams, EMOTIONS, evalCamera, evalEmotion, evalMouth, evalPose, evalTransform, evalView, keyIndex, resolveView, type Pose } from '../core/eval'
-import { drawFace, faceBox } from '../core/face'
+import { artBox, drawArt, tilted, useArt } from '../core/artface'
+import { emoLabel, emotionParams, EYE_SETS, EMOTIONS, evalCamera, evalEmotion, evalMouth, evalPose, evalTransform, evalView, expressions, keyIndex, MOUTH_SETS, resolveView, type Pose } from '../core/eval'
+import { drawFace, facePart } from '../core/face'
+import { loadImage, readyImage } from '../core/stage'
 import { busy } from '../core/library'
 import { applyLipsync, audioEnd, charById, deleteKeys, edit, endMerge, findLayer, get, patchAudio, patchLayer, patchScene, removeAudio, removeLayer, scene, set, setCamera, setEmotion, setFps, setMouth, setPose, setTransform, setView, speakerRanges, toast, tracksOf, useApp } from '../core/state'
 import { Check, Icon, IconBtn, Num, Section, Slider } from './bits'
@@ -53,25 +55,61 @@ function TransformPanel({ id }: { id: ID }) {
     </Section>
   )
 }
-export function MiniFace({ rig, emo = 'netral', v = 'X', size = 46, only }: { rig: FaceRig; emo?: EmotionName; v?: Viseme; size?: number; only?: 'mouth' }) {
-  const ref = useRef<HTMLCanvasElement>(null)
+/** Wajah kecil untuk tombol. only: hanya daerah mata atau mulut. */
+export function MiniFace({ rig, emo = 'netral', eyes, mouth, v = 'X', size = 46, only }: { rig: FaceRig; emo?: string; eyes?: string; mouth?: string; v?: Viseme; size?: number; only?: 'mouth' | 'eyes' }) {
+  const ref = useRef<HTMLCanvasElement>(null), [, again] = useState(0)
   useEffect(() => {
-    const c = ref.current!, d = devicePixelRatio, x = c.getContext('2d')!, r = { ...rig, cover: false }
-    c.width = c.height = size * d
-    const b = only ? { x: r.mouth.x - r.mouthSize * 0.62, y: r.mouth.y - r.mouthSize * 0.5, w: r.mouthSize * 1.24, h: r.mouthSize * 1.24 } : faceBox(r)
-    const k = (size * d) / Math.max(b.w, b.h) * 0.94
-    x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = r.skin; x.fillRect(0, 0, c.width, c.height)
-    x.setTransform(k, 0, 0, k, c.width / 2 - (b.x + b.w / 2) * k, c.height / 2 - (b.y + b.h / 2) * k)
-    drawFace(x, r, { p: emotionParams(emo, 1), gx: 0, gy: 0, v, blink: 0 })
-  }, [rig, emo, v, size, only])
+    let live = true
+    const c = ref.current!, d = devicePixelRatio, x = c.getContext('2d')!, art = useArt(rig), face = { p: emotionParams(emo, 1, eyes, mouth), gx: 0, gy: 0, v, blink: 0, emo, eyes, mouth }
+    c.width = c.height = size * d; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height)
+    const zoom = (b: { x: number; y: number; w: number; h: number }, m: number) => { const k = (size * d) / Math.max(b.w, b.h) * m; x.setTransform(k, 0, 0, k, c.width / 2 - (b.x + b.w / 2) * k, c.height / 2 - (b.y + b.h / 2) * k) }
+    if (art) {
+      const base = art.arts.find((a) => a.id === art.base) ?? art.arts[0], part = only === 'mouth' ? base.mouth : only === 'eyes' ? base.eyes : undefined, all = artBox(art)
+      zoom(part ? { x: part.x, y: part.y, w: part.w, h: part.h } : { x: base.x, y: base.y, w: base.w, h: Math.min(all.h, base.h) }, only === 'mouth' ? 0.62 : only ? 0.86 : 0.98)
+      const files = get().project!.assets
+      drawArt(x, art, face, (id) => { const a = files.find((q) => q.id === id); if (!a) return null; const im = readyImage(a.file); if (!im) loadImage(a).then(() => { if (live) again((n) => n + 1) }, () => {}); return im })
+    } else {
+      const r = { ...rig, cover: false }, m = r.mouthSize, e = r.eyeSize
+      x.fillStyle = r.skin; x.fillRect(0, 0, c.width, c.height)
+      zoom(only === 'mouth' ? { x: r.mouth.x - m * 0.62, y: r.mouth.y - m * 0.5, w: m * 1.24, h: m * 1.24 } : only === 'eyes' ? { x: r.eyes.x - r.gap / 2 - e * 0.75, y: r.eyes.y - e, w: r.gap + e * 1.5, h: e * 1.6 } : facePart(r), 0.94)
+      drawFace(x, r, face)
+    }
+    return () => { live = false }
+  })
   return <canvas ref={ref} style={{ width: size, height: size }} />
+}
+const TABS = [['semua', 'Ekspresi'], ['mata', 'Mata'], ['mulut', 'Mulut']] as const
+/** Pilihan ekspresi. Mata dan mulut bisa diambil dari ekspresi lain, jadi satu emosi punya banyak variasi. */
+function EmotionPicker({ l, c, face, k }: { l: ActorLayer; c: Character; face: FaceRig; k?: EmotionKey }) {
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('semua'), art = useArt(face), list = expressions(c), emo = k?.emo ?? 'netral'
+  const names = art ? art.arts.map((a) => a.name) : [], eyes = art ? ['tutup', ...art.arts.filter((a) => a.use !== 'mulut' && !tilted(art, a)).map((a) => a.name)] : Object.keys(EYE_SETS), mouths = art ? art.arts.filter((a) => a.use !== 'mata').map((a) => a.name) : Object.keys(MOUTH_SETS)
+  const more = (cur: string | undefined, set: (v: string | undefined) => void, own: string[]) => !art && <label className="fld">Ambil dari ekspresi lain<select value={cur && !own.includes(cur) ? cur : ''} onChange={(e) => set(e.target.value || undefined)}><option value="">Tidak</option>{Object.keys(EMOTIONS).map((e) => <option key={e} value={e}>{emoLabel(e)}</option>)}</select></label>
+  return (
+    <>
+      <div className="seg fill" role="tablist" aria-label="Bagian wajah">{TABS.map(([t, n]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{n}{((t === 'mata' && k?.eyes) || (t === 'mulut' && k?.mouth)) && <i className="todo" title="Sudah diganti" />}</button>)}</div>
+      {tab === 'semua' && <>
+        <div className="faces">{list.map((e, i) => <button key={e} title={i < 10 ? `Tekan ${(i + 1) % 10}` : ''} className={emo === e ? 'on' : ''} onClick={() => setEmotion(l.id, { emo: e, amount: 1, eyes: undefined, mouth: undefined })}><MiniFace rig={face} emo={e} />{emoLabel(e)}</button>)}</div>
+        {art && !names.includes(emo) && emo !== 'netral' && <p className="note">Ekspresi {emoLabel(emo)} tidak ada di gambar tokoh ini, jadi dipakai yang paling mirip.</p>}
+        <p className="hint">Tekan 1–9 atau 0 sambil suara diputar untuk mengganti emosi di saat itu juga.</p>
+      </>}
+      {tab === 'mata' && <>
+        <div className="faces"><button className={!k?.eyes ? 'on' : ''} onClick={() => setEmotion(l.id, { eyes: undefined })}><MiniFace rig={face} emo={emo} only="eyes" />Ikut ekspresi</button>{eyes.map((e) => <button key={e} className={k?.eyes === e ? 'on' : ''} onClick={() => setEmotion(l.id, { eyes: e })}><MiniFace rig={face} emo={emo} eyes={e} only="eyes" />{emoLabel(e)}</button>)}</div>
+        {more(k?.eyes, (v) => setEmotion(l.id, { eyes: v }), eyes)}
+      </>}
+      {tab === 'mulut' && <>
+        <div className="faces"><button className={!k?.mouth ? 'on' : ''} onClick={() => setEmotion(l.id, { mouth: undefined })}><MiniFace rig={face} emo={emo} only="mouth" />Ikut ekspresi</button>{mouths.map((e) => <button key={e} className={k?.mouth === e ? 'on' : ''} onClick={() => setEmotion(l.id, { mouth: e })}><MiniFace rig={face} emo={emo} mouth={e} only="mouth" />{emoLabel(e)}</button>)}</div>
+        {more(k?.mouth, (v) => setEmotion(l.id, { mouth: v }), mouths)}
+        <p className="hint">Dipakai saat tokoh diam. Waktu bicara, mulut mengikuti lipsync.</p>
+      </>}
+    </>
+  )
 }
 function ActorPanel({ l }: { l: ActorLayer }) {
   const live = useApp((s) => (s.playing ? -1 : s.frame)); useApp((s) => s.project)
   const f = live < 0 ? get().frame : live, c = charById(l.characterId)
   if (!c) return <p className="hint pad">Data tokoh ini tidak ada lagi di project.</p>
   const v = evalView(l.tracks.view, f), pose = evalPose(l.tracks.pose, f), rv = resolveView(c, v.view)
-  const face = (c.views.front ?? c.views.quarter ?? c.views.side)?.face, ek = l.tracks.emotion[Math.max(0, keyIndex(l.tracks.emotion, f))], gaze = evalEmotion(l.tracks.emotion, f), m = evalMouth(l.tracks.mouth, f)
+  const own = rv?.name !== 'back' && rv?.rig.face, face = own && useArt(own) ? own : (c.views.front ?? c.views.quarter ?? c.views.side)?.face, drawn = face && !useArt(face), ek = l.tracks.emotion[Math.max(0, keyIndex(l.tracks.emotion, f))], gaze = evalEmotion(l.tracks.emotion, f), m = evalMouth(l.tracks.mouth, f)
   const mirror = () => { const r: Pose['r'] = {}; for (const [b, a] of Object.entries(pose.r)) r[(b.endsWith('L') && b.length > 3 ? b.slice(0, -1) + 'R' : b.endsWith('R') ? b.slice(0, -1) + 'L' : b) as keyof Pose['r']] = -a!; setPose(l.id, { r, hx: -pose.hx, hy: pose.hy }) }
   return (
     <>
@@ -83,11 +121,10 @@ function ActorPanel({ l }: { l: ActorLayer }) {
       </Section>
       <MotionSection l={l} />
       {face && <Section title="Emosi">
-        <div className="faces">{(Object.keys(EMOTIONS) as EmotionName[]).map((e, i) => <button key={e} title={i < 10 ? `Tekan ${(i + 1) % 10}` : ''} className={ek?.emo === e ? 'on' : ''} onClick={() => setEmotion(l.id, { emo: e, amount: 1 })}><MiniFace rig={face} emo={e} />{EMOTIONS[e].label}</button>)}</div>
-        <p className="hint">Tekan 1–9 atau 0 sambil suara diputar untuk mengganti emosi di saat itu juga.</p>
-        <div className="gazerow"><GazePad x={gaze.gx} y={gaze.gy} onChange={(gx, gy) => setEmotion(l.id, { gx, gy }, 'gaze')} /><div><Slider label="Kuat" min={0} max={1.4} value={ek?.amount ?? 1} onChange={(amount, k) => setEmotion(l.id, { amount }, k)} show={(x) => Math.round(x * 100) + '%'} /><p className="hint">Geser titik untuk arah lirikan mata.</p></div></div>
+        <EmotionPicker l={l} c={c} face={face} k={ek} />
+        {drawn && <div className="gazerow"><GazePad x={gaze.gx} y={gaze.gy} onChange={(gx, gy) => setEmotion(l.id, { gx, gy }, 'gaze')} /><div><Slider label="Kuat" min={0} max={1.4} value={ek?.amount ?? 1} onChange={(amount, k) => setEmotion(l.id, { amount }, k)} show={(x) => Math.round(x * 100) + '%'} /><p className="hint">Geser titik untuk arah lirikan mata.</p></div></div>}
       </Section>}
-      {face && <Section title="Mulut" right={<button className="btn sm" onClick={() => { const a = scene().audio[0]; a ? set({ sel: { type: 'audio', id: a.id }, keys: [] }) : toast('Masukkan audio dulu di panel kiri.') }}>Lipsync dari audio</button>}>
+      {face && <Section title="Mulut saat bicara" right={<button className="btn sm" onClick={() => { const a = scene().audio[0]; a ? set({ sel: { type: 'audio', id: a.id }, keys: [] }) : toast('Masukkan audio dulu di panel kiri.') }}>Lipsync dari audio</button>}>
         <div className="faces mouths">{VISEMES.map((x) => <button key={x} className={m === x ? 'on' : ''} onClick={() => setMouth(l.id, x)}><MiniFace rig={face} v={x} size={38} only="mouth" />{VIS_LABEL[x]}</button>)}</div>
       </Section>}
       <Section title="Pose">

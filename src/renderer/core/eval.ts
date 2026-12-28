@@ -67,8 +67,10 @@ export interface FaceParams {
   pupil: number; smile: number; mouthW: number; mouthOpen: number
   asym: number // satu alis naik
   sweat: number; tears: number
+  wl: number; wr: number; cross: number; blush: number // mata kiri/kanan layar dipejamkan, mata silang, pipi merah
+  teeth: number; tongue: number; skew: number; pout: number // gigi rapat, lidah keluar, senyum miring, bibir manyun
 }
-const base: FaceParams = { browY: 0, browA: 0, browCurve: 0.35, open: 0.88, lower: 0, lid: 0, pupil: 1, smile: 0.12, mouthW: 1, mouthOpen: 0, asym: 0, sweat: 0, tears: 0 }
+const base: FaceParams = { wl: 0, wr: 0, cross: 0, blush: 0, teeth: 0, tongue: 0, skew: 0, pout: 0, browY: 0, browA: 0, browCurve: 0.35, open: 0.88, lower: 0, lid: 0, pupil: 1, smile: 0.12, mouthW: 1, mouthOpen: 0, asym: 0, sweat: 0, tears: 0 }
 export const EMOTIONS: Record<EmotionName, { label: string; p: Partial<FaceParams> }> = {
   netral: { label: 'Netral', p: {} },
   senang: { label: 'Senang', p: { browY: 0.25, browCurve: 0.6, lower: 0.32, open: 0.95, smile: 1, mouthW: 1.15 } },
@@ -82,18 +84,41 @@ export const EMOTIONS: Record<EmotionName, { label: string; p: Partial<FaceParam
   tertawa: { label: 'Tertawa', p: { browY: 0.45, browCurve: 0.7, open: 0.15, lower: 0.6, smile: 1, mouthW: 1.2, mouthOpen: 0.75 } },
   menangis: { label: 'Menangis', p: { browY: 0.1, browA: -1, browCurve: 0.05, open: 0.15, lower: 0.55, smile: -1, mouthW: 0.95, mouthOpen: 0.4, tears: 1 } },
   ngeri: { label: 'Ngeri', p: { browY: 0.75, browA: -1, browCurve: 0.15, open: 1.4, pupil: 0.42, smile: -0.45, mouthW: 1, mouthOpen: 0.95, sweat: 1 } },
+  malu: { label: 'Malu', p: { browY: 0.15, browA: -0.55, open: 0.5, lower: 0.15, smile: 0.35, mouthW: 0.7, blush: 1 } },
+  berpikir: { label: 'Berpikir', p: { browY: 0.05, browA: 0.3, asym: 0.9, open: 0.72, smile: -0.2, mouthW: 0.6, skew: 0.5 } },
+  bingung: { label: 'Bingung', p: { browY: 0.35, browA: -0.5, asym: 0.7, open: 0.95, smile: -0.35, mouthW: 0.7, skew: -0.6 } },
+  sinis: { label: 'Sinis', p: { browY: -0.1, browA: 0.55, asym: 0.5, open: 0.6, lower: 0.2, smile: 0.55, mouthW: 0.95, skew: 1 } },
+  lega: { label: 'Lega', p: { browY: 0.3, browA: -0.3, open: 0.05, smile: 0.7, mouthW: 0.9 } },
+  genit: { label: 'Genit', p: { browY: 0.35, browCurve: 0.6, wr: 1, smile: 0.9, mouthW: 1.05, skew: 0.5 } },
 }
-export const emotionParams = (emo: EmotionName, amount: number): FaceParams => {
-  const p = EMOTIONS[emo].p, out = { ...base }
-  for (const k in p) { const key = k as keyof FaceParams; out[key] = lerp(base[key], p[key]!, amount) }
+/** Pilihan mata dan mulut tambahan, bisa dicampur dengan emosi apa pun. */
+export const EYE_SETS: Record<string, { label: string; p: Partial<FaceParams> }> = {
+  tutup: { label: 'Terpejam', p: { open: 0 } }, 'mata-senyum': { label: 'Senyum', p: { open: 0.1, lower: 0.6, browY: 0.35, browCurve: 0.6, smile: 1 } },
+  melotot: { label: 'Melotot', p: { open: 1.4, pupil: 0.5, browY: 0.6, browCurve: 0.6 } }, setengah: { label: 'Setengah', p: { open: 0.45 } }, berbinar: { label: 'Berbinar', p: { open: 1.2, pupil: 1.55, browY: 0.45, browCurve: 0.6 } },
+  'kedip-kiri': { label: 'Kedip kiri', p: { wl: 1, browY: 0.2 } }, 'kedip-kanan': { label: 'Kedip kanan', p: { wr: 1, browY: 0.2 } }, silang: { label: 'Kesakitan', p: { cross: 1, browY: -0.1, browA: 0.4 } },
+}
+export const MOUTH_SETS: Record<string, { label: string; p: Partial<FaceParams> }> = {
+  datar: { label: 'Datar', p: { smile: 0 } }, senyum: { label: 'Senyum', p: { smile: 0.85, mouthW: 1.05 } }, 'senyum-lebar': { label: 'Senyum lebar', p: { smile: 1, mouthOpen: 0.42, mouthW: 1.2 } }, nyengir: { label: 'Nyengir', p: { smile: 1, mouthOpen: 0.3, teeth: 1, mouthW: 1.2 } },
+  miring: { label: 'Miring', p: { smile: 0.6, skew: 1 } }, cemberut: { label: 'Cemberut', p: { smile: -1 } }, manyun: { label: 'Manyun', p: { pout: 1, smile: -0.2 } }, menganga: { label: 'Menganga', p: { smile: 0, mouthOpen: 0.9, mouthW: 0.75 } },
+  teriak: { label: 'Teriak', p: { smile: -0.25, mouthOpen: 1.15, mouthW: 1.15 } }, gertak: { label: 'Gigi rapat', p: { smile: -0.5, mouthOpen: 0.3, teeth: 1, mouthW: 1.05 } }, melet: { label: 'Melet', p: { smile: 0.8, tongue: 1, mouthW: 1.05 } },
+}
+const MOUTH_KEYS = ['smile', 'mouthW', 'mouthOpen', 'teeth', 'tongue', 'skew', 'pout'] as const, isMouth = (k: string) => (MOUTH_KEYS as readonly string[]).includes(k)
+const nice = (s: string) => /^mulut-./.test(s) ? (s === 'mulut-tutup' ? 'Mulut tutup' : 'Mulut ' + s.slice(6).toUpperCase()) : s.charAt(0).toUpperCase() + s.slice(1).replace(/-/g, ' ')
+export const emoLabel = (n: string) => EMOTIONS[n as EmotionName]?.label ?? EYE_SETS[n]?.label ?? MOUTH_SETS[n]?.label ?? nice(n)
+/** Ekspresi yang bisa dipilih untuk satu tokoh: dari gambarnya sendiri kalau ada, kalau tidak dari daftar bawaan. */
+export const expressions = (c?: Character): string[] => { const own = new Set<string>(); for (const v of ['front', 'quarter', 'side'] as const) { const a = c?.views[v]?.face.art; if (a?.on) for (const x of a.arts) if (x.use !== 'mulut') own.add(x.name) } return own.size ? [...own] : Object.keys(EMOTIONS) }
+export const emotionParams = (emo: string, amount: number, eyes?: string, mouth?: string): FaceParams => {
+  const out = { ...base }, put = (p: Partial<FaceParams>, on: (k: string) => boolean) => { for (const k in p) if (on(k)) { const key = k as keyof FaceParams; out[key] = lerp(base[key], p[key]!, amount) } }
+  const all = EMOTIONS[emo as EmotionName] ?? EMOTIONS.netral
+  put((eyes && (EYE_SETS[eyes] ?? EMOTIONS[eyes as EmotionName]) || all).p, (k) => !isMouth(k)); put((mouth && (MOUTH_SETS[mouth] ?? EMOTIONS[mouth as EmotionName]) || all).p, isMouth)
   return out
 }
-export interface Face { p: FaceParams; gx: number; gy: number; v: Viseme; blink: number }
+export interface Face { p: FaceParams; gx: number; gy: number; v: Viseme; blink: number; emo?: string; eyes?: string; mouth?: string }
 export function evalEmotion(keys: EmotionKey[], f: number): Omit<Face, 'v' | 'blink'> {
   return sample(keys, f, (a, b, t) => {
-    const pa = emotionParams(a.emo, a.amount)
-    if (t > 0) { const pb = emotionParams(b.emo, b.amount); for (const k in pa) { const key = k as keyof FaceParams; pa[key] = lerp(pa[key], pb[key], t) } }
-    return { p: pa, gx: lerp(a.gx, b.gx, t), gy: lerp(a.gy, b.gy, t) }
+    const pa = emotionParams(a.emo, a.amount, a.eyes, a.mouth)
+    if (t > 0) { const pb = emotionParams(b.emo, b.amount, b.eyes, b.mouth); for (const k in pa) { const key = k as keyof FaceParams; pa[key] = lerp(pa[key], pb[key], t) } }
+    return { p: pa, gx: lerp(a.gx, b.gx, t), gy: lerp(a.gy, b.gy, t), emo: a.emo, eyes: a.eyes, mouth: a.mouth } // gambar ekspresi berganti tepat di keyframe
   }) ?? { p: { ...base }, gx: 0, gy: 0 }
 }
 

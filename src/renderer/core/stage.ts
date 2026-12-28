@@ -1,5 +1,6 @@
 import type { Asset, Character, FaceRig, ID, Project, Scene } from '../../shared/types'
 import { cameraWithShake, evalCamera, evalScene, resolveView, type ActorState, type Camera } from './eval'
+import { artBox, artKey, drawArt, faceAssets, useArt } from './artface'
 import { drawFace, faceBox, faceKey } from './face'
 import { GL, hexColor, type Tex } from './gl'
 import { chain, matScale, mul, rotate, scale, translate, type Mat } from './math'
@@ -10,7 +11,9 @@ import { SubRenderer } from './subs'
 // ---------- Gambar sumber, dipakai bersama oleh preview, thumbnail, dan export ----------
 const images = new Map<string, Promise<HTMLCanvasElement | HTMLImageElement>>()
 export const assetUrl = (a: { file: string }) => 'proj://p/' + a.file.split('/').map(encodeURIComponent).join('/')
-export const clearImages = () => images.clear()
+const ready = new Map<string, HTMLCanvasElement | HTMLImageElement>() // gambar yang sudah selesai dibaca
+export const clearImages = () => { images.clear(); ready.clear() }
+export const readyImage = (file: string) => ready.get(file)
 const SVG_SCALE = 3
 export function loadImage(a: Asset): Promise<HTMLCanvasElement | HTMLImageElement> {
   let p = images.get(a.file)
@@ -28,7 +31,7 @@ export function loadImage(a: Asset): Promise<HTMLCanvasElement | HTMLImageElemen
       im.src = assetUrl(a)
     })
     images.set(a.file, p)
-    p.catch(() => images.delete(a.file))
+    p.then((im) => { if (images.get(a.file) === p) ready.set(a.file, im) }, () => images.delete(a.file))
   }
   return p
 }
@@ -54,8 +57,8 @@ export class Stage {
   private put(a: Asset, im: HTMLCanvasElement | HTMLImageElement) { this.tex.set(a.file, this.g.upload(im, a.w, a.h)) }
   /** Pastikan semua gambar adegan siap (wajib sebelum export). */
   async preload(p: Project, ids: Iterable<ID>) {
-    const by = new Map(p.assets.map((a) => [a.id, a]))
-    await Promise.all([...ids].map(async (id) => { const a = by.get(id); if (a && !this.tex.get(a.file)) this.put(a, await loadImage(a)) }))
+    const by = new Map(p.assets.map((a) => [a.id, a])), faces = new Set(p.characters.flatMap((c) => Object.values(c.views).flatMap((v) => faceAssets(v.face)))) // gambar wajah disusun di kanvas dulu, jadi tidak perlu masuk kartu grafis satu per satu
+    await Promise.all([...ids].map(async (id) => { const a = by.get(id); if (a && faces.has(id)) await loadImage(a); else if (a && !this.tex.get(a.file)) this.put(a, await loadImage(a)) }))
   }
   prune(files: Set<string>) { for (const [f, t] of this.tex) if (t && !files.has(f)) { this.g.free(t); this.tex.delete(f) } }
 
@@ -67,11 +70,12 @@ export class Stage {
     if (!v) return
     const bones = boneMatrices(v.rig, v.name, s.pose, s.idle)
     const root = mul(view, actorMatrix(s.tf, s.view))
-    const face = v.rig.face
-    let faceDone = !face.show
-    const doFace = () => { faceDone = true; this.drawFaceQuad(key, face, s, mul(root, bones.head), s.tf.opacity) }
+    const face = v.rig.face, art = useArt(face)
+    let faceDone = !art && !face.show
+    const doFace = () => { faceDone = true; this.drawFaceQuad(key, face, s, mul(root, bones.head), s.tf.opacity, assets) }
     for (const p of [...v.rig.parts].sort((a, b) => a.z - b.z)) {
-      if (!faceDone && p.z > face.z) doFace()
+      if (art && p.bone === 'head') { if (!faceDone) doFace(); continue } // kepalanya diganti gambar ekspresi
+      if (!art && !faceDone && p.z > face.z) doFace()
       if (p.hidden) continue
       const t = this.texture(assets.get(p.assetId))
       if (t) this.g.quad(t, mul(root, bones[p.bone]), p.x, p.y, p.w, p.h, s.tf.opacity, p.shade ?? 1)
@@ -79,21 +83,24 @@ export class Stage {
     if (!faceDone) doFace()
   }
 
-  private drawFaceQuad(id: ID, rig: FaceRig, s: ActorState, m: Mat, alpha: number) {
-    const box = faceBox(rig)
+  private drawFaceQuad(id: ID, rig: FaceRig, s: ActorState, m: Mat, alpha: number, assets: Map<ID, Asset>) {
+    const art = useArt(rig), box = art ? artBox(art) : faceBox(rig)
+    const pic = (q: ID) => { const a = assets.get(q); if (!a) return null; const im = ready.get(a.file); if (!im) loadImage(a).then(() => this.onReady(), () => {}); return im }
     // Resolusi wajah mengikuti ukuran di layar, dibulatkan supaya tidak dibuat ulang tiap frame saat zoom
     let k = Math.pow(2, Math.ceil(Math.log2(Math.max(0.25, matScale(m))) * 2) / 2)
     k = Math.min(k, 1400 / Math.max(box.w, box.h))
     let ft = this.faces.get(id)
     if (!ft) this.faces.set(id, (ft = { canvas: document.createElement('canvas'), key: '', s: 0 }))
-    const key = faceKey(rig, s.face) + '|' + k
+    const key = (art ? artKey(art, s.face) : faceKey(rig, s.face)) + '|' + k
     if (ft.key !== key) {
       const w = Math.ceil(box.w * k), h = Math.ceil(box.h * k)
       if (ft.canvas.width !== w || ft.canvas.height !== h) { ft.canvas.width = w; ft.canvas.height = h }
       const x = ft.canvas.getContext('2d')!
       x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h); x.setTransform(k, 0, 0, k, -box.x * k, -box.y * k)
-      drawFace(x, rig, s.face)
-      ft.tex = this.g.upload(ft.canvas, box.w, box.h, ft.tex); ft.key = key; ft.s = k
+      let ok = true // gambar yang belum siap: digambar ulang begitu selesai dimuat
+      if (art) ok = drawArt(x, art, s.face, pic)
+      else { const clean = rig.cover && rig.clean ? pic(rig.clean.assetId) : null; ok = !(rig.cover && rig.clean) || !!clean; drawFace(x, rig, s.face, clean) }
+      ft.tex = this.g.upload(ft.canvas, box.w, box.h, ft.tex); ft.key = ok ? key : ''; ft.s = k
     }
     this.g.quad(ft.tex!, m, box.x, box.y, ft.canvas.width / k, ft.canvas.height / k, alpha)
   }
@@ -130,7 +137,7 @@ export function sceneAssetIds(p: Project, scene: Scene): Set<ID> {
   const ids = new Set<ID>()
   for (const l of scene.layers) {
     if (l.type === 'image') ids.add(l.assetId)
-    else for (const v of Object.values(p.characters.find((c) => c.id === l.characterId)?.views ?? {})) for (const part of v.parts) ids.add(part.assetId)
+    else for (const v of Object.values(p.characters.find((c) => c.id === l.characterId)?.views ?? {})) { for (const part of v.parts) ids.add(part.assetId); for (const id of faceAssets(v.face)) ids.add(id) }
   }
   return ids
 }

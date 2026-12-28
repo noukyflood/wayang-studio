@@ -111,7 +111,7 @@ export const setEmotion = (id: ID, patch: Partial<EmotionKey>, merge: string | n
     const e = evalEmotion(t, f), exists = t.some((k) => k.f === f)
     const blend = Math.max(2, Math.round(p.fps / 8))
     if (!exists && f > 0) { const at = Math.max(0, f - blend), i = keyIndex(t, at); if (i >= 0 && t[i].f < at && keyIndex(t, f) === i) putKey(t, { ...t[i], f: at, ease: undefined }) }
-    putKey(t, { emo: cur.emo, amount: cur.amount, gx: e.gx, gy: e.gy, ...patch, f })
+    putKey(t, { emo: cur.emo, amount: cur.amount, gx: e.gx, gy: e.gy, eyes: cur.eyes, mouth: cur.mouth, ...patch, f })
   }, merge)
 export const setMouth = (id: ID, v: Viseme, f = get().frame) =>
   edit((_, s) => {
@@ -124,7 +124,7 @@ export const setMouth = (id: ID, v: Viseme, f = get().frame) =>
 export function stateKey(track: TrackName, t: KeyBase[], f: number): KeyBase {
   const v = track === 'transform' ? evalTransform(t as TransformKey[], f) : track === 'pose' ? evalPose(t as PoseKey[], f) : track === 'view' ? evalView(t as ViewKey[], f)
     : track === 'camera' ? evalCamera(t as CameraKey[], f) : track === 'mouth' ? { v: evalMouth(t as MouthKey[], f) }
-    : (() => { const k = (t as EmotionKey[])[Math.max(0, keyIndex(t, f))]; return k ? { emo: k.emo, amount: k.amount, gx: k.gx, gy: k.gy } : { emo: 'netral', amount: 1, gx: 0, gy: 0 } })()
+    : (() => { const k = (t as EmotionKey[])[Math.max(0, keyIndex(t, f))]; return k ? { emo: k.emo, amount: k.amount, gx: k.gx, gy: k.gy, eyes: k.eyes, mouth: k.mouth } : { emo: 'netral', amount: 1, gx: 0, gy: 0 } })()
   return structuredClone({ ...v, f }) as KeyBase
 }
 /** Tambah keyframe berisi nilai saat ini, berguna untuk menahan gerakan. */

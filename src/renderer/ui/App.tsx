@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ProjectInfo } from '../../shared/api'
-import { EMOTIONS } from '../core/eval'
+import { expressions } from '../core/eval'
 import { exportVideo, type ExportProgress } from '../core/exporter'
 import { busy, importAudio, importImages } from '../core/library'
 import { stop, toggle, warmAudio } from '../core/player'
-import type { EmotionName } from '../../shared/types'
-import { addKeyAt, CAMERA, closeProject, copyKeys, deleteKeys, fail, get, goto, newProject, openProject, pasteKeys, redo, removeAudio, removeFx, removeLayer, removeSub, saveNow, scene, set, setEmotion, splitScene, toast, undo, useApp } from '../core/state'
+import { addKeyAt, CAMERA, closeProject, copyKeys, deleteKeys, charById, fail, get, goto, newProject, openProject, pasteKeys, redo, removeAudio, removeFx, removeLayer, removeSub, saveNow, scene, set, setEmotion, splitScene, toast, undo, useApp } from '../core/state'
 import { Check, Dialog, Icon, IconBtn } from './bits'
 import { Inspector } from './Inspector'
 import { Library } from './Library'
@@ -69,8 +68,8 @@ function Editor({ hidden }: { hidden: boolean }) {
         k: () => { if (sel?.type === 'camera') addKeyAt(CAMERA, 'camera', frame); else if (sel?.type === 'layer') { const l = scene().layers.find((x) => x.id === sel.id); if (l) addKeyAt(l.id, l.type === 'actor' ? 'pose' : 'transform', frame) } },
         delete: () => { if (keys.length) deleteKeys(keys); else if (sel?.type === 'layer') removeLayer(sel.id); else if (sel?.type === 'audio') removeAudio(sel.id); else if (sel?.type === 'fx' && sel.id) removeFx(sel.id); else if (sel?.type === 'sub' && sel.id) removeSub(sel.id) },
       }
-      const emo = /^[0-9]$/.test(k) && !e.altKey ? (Object.keys(EMOTIONS) as EmotionName[])[(+k + 9) % 10] : undefined, who = sel?.type === 'layer' ? scene().layers.find((x) => x.id === sel.id) : undefined
-      if (emo && who?.type === 'actor') { e.preventDefault(); setEmotion(who.id, { emo, amount: 1 }); return } // bisa ditekan sambil memutar suara
+      const who = sel?.type === 'layer' ? scene().layers.find((x) => x.id === sel.id) : undefined, emo = /^[0-9]$/.test(k) && !e.altKey && who?.type === 'actor' ? expressions(charById(who.characterId))[(+k + 9) % 10] : undefined
+      if (emo && who) { e.preventDefault(); setEmotion(who.id, { emo, amount: 1, eyes: undefined, mouth: undefined }); return } // bisa ditekan sambil memutar suara
       if (acts[k]) { e.preventDefault(); acts[k]() }
     }
     window.addEventListener('keydown', key); return () => { window.removeEventListener('keydown', key); stop() }

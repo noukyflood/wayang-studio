@@ -6,7 +6,7 @@ Software animasi 2D untuk Windows. Masukkan rekaman dialog dan gambar, gerakkan 
 
 ![Layar utama: bahan di kiri, panggung di tengah, pengaturan di kanan, timeline di bawah](docs/gambar/editor.png)
 
-**Isi halaman ini:** [Install](#install) · [Pakai di laptop lain](#pakai-di-laptop-lain) · [Mulai cepat](#mulai-cepat) · [Alur kerja](#alur-kerja) · [Membuat wayang](#membuat-wayang-dari-gambar-ai) · [Pintasan](#pintasan) · [Kalau ada masalah](#kalau-ada-masalah)
+**Isi halaman ini:** [Install](#install) · [Pakai di laptop lain](#pakai-di-laptop-lain) · [Mulai cepat](#mulai-cepat) · [Alur kerja](#alur-kerja) · [Emosi](#emosi) · [Membuat wayang](#membuat-wayang-dari-gambar-ai) · [Ekspresi dari gambar](#ekspresi-dari-gambar-sendiri) · [Pintasan](#pintasan) · [Kalau ada masalah](#kalau-ada-masalah)
 
 ## Install
 
@@ -179,9 +179,13 @@ Untuk Shorts, Reels, dan TikTok, pilih bentuk 9:16 saat membuat project.
 
 ## Emosi
 
-![Dua belas emosi di panel Emosi](docs/gambar/emosi.png)
+![Delapan belas emosi di panel Emosi](docs/gambar/emosi.png)
 
 Pilih tokohnya, lalu klik wajahnya atau tekan `1` sampai `9` dan `0`. Tombol angka juga bisa ditekan sambil suara diputar, jadi emosi bisa dipasang sambil mendengarkan.
+
+Mata dan mulut bisa diganti sendiri tanpa mengubah emosinya. Buka tab `Mata` atau `Mulut`, misalnya untuk wajah takut dengan gigi rapat, atau senyum dengan mata sedih. `Ikut ekspresi` mengembalikannya. Waktu tokoh bicara, bentuk mulutnya tetap mengikuti suara.
+
+![Mengganti mulut saja, matanya tetap takut](docs/gambar/emosi-mulut.png)
 
 ## Kamera
 
@@ -221,9 +225,11 @@ Langkahnya untuk tiap sudut:
 
    ![Potongan lengan atas yang terpilih](docs/gambar/wayang-3-potongan.png)
 
-4. **Wajah.** Mata dan mulut di gambar ditutup, lalu diganti wajah yang bisa berekspresi.
+4. **Wajah.** Ada dua pilihan:
+   - `Digambar aplikasi`: mata dan mulut di gambar dihapus, lalu diganti wajah yang bisa berekspresi. Gaya mata, alis, mulut, dan warnanya bisa dipilih.
+   - `Dari gambar`: ekspresinya memakai gambar buatan sendiri. Lihat [Ekspresi dari gambar sendiri](#ekspresi-dari-gambar-sendiri).
 
-   ![Mengatur letak mata dan mulut](docs/gambar/wayang-4-wajah.png)
+   ![Memilih gaya mata, alis, dan mulut](docs/gambar/wayang-4-wajah.png)
 
 5. **Tes gerak**, lalu `Simpan sudut`.
 
@@ -232,6 +238,29 @@ Langkahnya untuk tiap sudut:
 Setelah semua sudut disimpan, tokohnya bisa dipakai seperti tokoh bawaan.
 
 ![Tokoh buatan sendiri di panggung](docs/gambar/wayang-6-panggung.png)
+
+## Ekspresi dari gambar sendiri
+
+Kalau punya lembar ekspresi, misalnya dari AI image generator, wajah tokohnya bisa memakai gambar itu. Satu lembar boleh berisi semuanya: badan 4 sudut, deretan kepala tiap sudut, dan kotak mulut A I U E O.
+
+1. Buat wayang seperti di atas, lalu masukkan lembarnya di langkah **Gambar**.
+2. Klik `Pasang ekspresi dari lembar ini`. Kepala dan kotak mulut dicari otomatis, dikelompokkan per sudut, lalu diberi nama sesuai urutannya.
+
+   ![Kepala dan kotak mulut yang ditemukan di lembar](docs/gambar/wajah-1-lembar.png)
+
+3. Cek namanya. Yang salah bisa diganti, dan yang terlewat bisa ditambah dengan menyeret kotak baru di gambarnya. Nama boleh bebas, misalnya `Kesurupan`.
+4. Klik `Pasang`. Sudut lain di lembar yang sama ikut dibuat.
+
+   ![Ekspresi dari gambar di sudut 3/4](docs/gambar/wajah-2-gambar.png)
+
+Ukuran, letak, dan warna kulit tiap kepala disamakan dengan badannya. Mata terpejam untuk kedip dibuat otomatis. Kotak mulut dipakai untuk lipsync di sudut depan dan 3/4. Sudut samping meminjam mulut dari ekspresi yang ada.
+
+Supaya hasilnya bagus:
+
+- Tombol `Prompt lembar ekspresi` berisi prompt yang urutannya cocok dengan nama otomatisnya: netral, senang, tertawa, sedih, marah, kaget, takut, jijik, malu, berpikir.
+- Latar polos, dan antar gambar tidak bersentuhan.
+- Pakai badan yang besar. Kalau badannya kecil di lembar, hasilnya lebih buram dari wajahnya. Gambar badan boleh dari file lain, lalu ekspresinya ditambah lewat `Tambah gambar` di langkah **Wajah**.
+- Pakai nama ekspresi yang sama di semua sudut, supaya emosinya tetap waktu sudutnya diganti. Kalau satu ekspresi tidak ada di sudut itu, dipakai yang paling mirip.
 
 ## Titik kendali di panggung
 
@@ -264,9 +293,10 @@ Setelah semua sudut disimpan, tokohnya bisa dipakai seperti tokoh bawaan.
 | `git`, `npm`, atau `ffmpeg` tidak dikenali | Tutup PowerShell dan buka lagi. Kalau masih sama, ulangi pemasangan alatnya. |
 | `npm run package` berhenti di bagian `where ffmpeg` | FFmpeg belum terpasang. Cek dengan `ffmpeg -version`. |
 | `running scripts is disabled on this system` | Pakai `npm.cmd`, bukan `npm`, seperti di contoh atas. |
-| `npm run package` gagal karena file sedang dipakai | Tutup Wayang Studio dulu, lalu ulangi. |
+| `npm run package` gagal karena file sedang dipakai | Tutup Wayang Studio dulu, lalu ulangi. Atau simpan ke folder lain: `npm run package -- release/baru`. |
 | Aplikasi tidak terbuka di laptop lain | Pastikan ZIP sudah diekstrak dan foldernya disalin utuh. |
 | Project tidak muncul di layar awal | Klik `Buka folder lain`, lalu pilih folder yang berisi `project.json`. |
+| Pesan `Mulut ... tidak terbaca` | Buka lembarnya lagi, lalu seret kotak yang lebih longgar di sekitar mulut itu. |
 | Bibir kurang pas dengan suara | Tulis naskah persis seperti yang diucapkan, lalu klik `Buat lipsync` lagi. |
 
 ## Untuk pengembangan

@@ -43,10 +43,10 @@ export const Check = ({ label, value, onChange }: { label: string; value: boolea
 )
 export const Section = ({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) => <section className="sec"><header><h3>{title}</h3>{right}</header>{children}</section>
 
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, wide, size }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; size?: string }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
-  return <dialog ref={ref} className={wide ? 'wide' : ''} onCancel={(e) => { e.preventDefault(); onClose() }}><header><h2>{title}</h2><IconBtn n="close" label="Tutup" onClick={onClose} /></header>{children}</dialog>
+  return <dialog ref={ref} className={size ?? (wide ? 'wide' : '')} onCancel={(e) => { e.preventDefault(); onClose() }}><header><h2>{title}</h2><IconBtn n="close" label="Tutup" onClick={onClose} /></header>{children}</dialog>
 }
 export function useSize<T extends HTMLElement>() {
   const ref = useRef<T>(null), [size, setSize] = useState({ w: 0, h: 0 })

@@ -23,12 +23,14 @@ const film = (): Project => {
   return p
 }
 const state = (s: Scene, f: number) => { const t = (s.layers[1] as ActorLayer).tracks; return [evalCamera(s.camera, f), evalTransform(t.transform, f), evalPose(t.pose, f), evalView(t.view, f), evalEmotion(t.emotion, f), evalMouth(t.mouth, f)] }
-const flat = (x: unknown, o: Record<string, unknown> = {}, k = ''): Record<string, unknown> => { if (x && typeof x === 'object') for (const [n, v] of Object.entries(x)) flat(v, o, k + '.' + n); else { const v = typeof x === 'number' ? +x.toFixed(6) : x; if (v !== 0) o[k] = v } return o }
+const flat = (x: unknown, o: Record<string, unknown> = {}, k = ''): Record<string, unknown> => { if (x && typeof x === 'object') for (const [n, v] of Object.entries(x)) flat(v, o, k + '.' + n); else { const v = typeof x === 'number' ? Math.round(x * 1e6) / 1e6 : x; if (v !== 0) o[k] = v } return o }
+const text = (o: Record<string, unknown>) => Object.keys(o).sort().map((k) => k + '=' + o[k]).join() // expect() per frame terlalu lambat untuk 57 ribu perbandingan
 
 describe('potong adegan', () => {
-  it('gambar tetap sama, dipotong di frame mana pun', () => { for (let at = 1; at < 240; at++) {
+  it('gambar tetap sama, dipotong di frame mana pun', () => { const whole = film().scenes[0], want = Array.from({ length: 240 }, (_, f) => text(flat(state(whole, f)))); for (let at = 1; at < 240; at++) {
     const p = film(), s = p.scenes[0], [a, b] = cutScene(p, s, at, 'B'); expect(a.length + b.length).toBe(240)
-    for (let f = 0; f < 240; f++) expect(flat(f < at ? state(a, f) : state(b, f - at)), `potong ${at}, frame ${f}`).toEqual(flat(state(s, f)))
+    if (at % 40 === 1) for (let f = 0; f < 240; f++) expect(text(flat(state(s, f))), `asli berubah, potong ${at}`).toBe(want[f])
+    for (let f = 0; f < 240; f++) { const x = flat(f < at ? state(a, f) : state(b, f - at)); if (text(x) !== want[f]) expect(x, `potong ${at}, frame ${f}`).toEqual(flat(state(whole, f))) }
   } })
   it('suara bersambung dan naskah terbagi di kata yang tepat', () => {
     const p = film(), s = p.scenes[0], [a, b] = cutScene(p, s, 96, 'B') // 96 frame = 4 detik; rekaman mulai di 0,5

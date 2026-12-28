@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { clipDur, clipIn, VIEW_LABEL, type EmotionKey, type KeyBase, type Layer, type MouthKey, type TrackName, type ViewKey } from '../../shared/types'
-import { EMOTIONS } from '../core/eval'
+import { emoLabel } from '../core/eval'
 import { FX, fxEnd } from '../core/fx'
 import { stop, toggle } from '../core/player'
 import { addKeyAt, addSub, CAMERA, endMerge, get, goto, moveKeys, moveLayer, patchAudio, patchFx, patchLayer, patchSub, scene, set, toast, tracksOf, useApp, type KeyRef } from '../core/state'
@@ -110,7 +110,7 @@ export function Timeline() {
         for (let i = 0; i < keys.length; i++) {
           const k = keys[i], cx = X(k.f); if (cx < -80 || cx > W + 8) continue
           const on = picked.has(`${r.layer}|${r.track}|${k.f}`)
-          const label = r.track === 'view' ? VIEW_LABEL[(k as ViewKey).view] + ((k as ViewKey).flip ? ' (balik)' : '') : r.track === 'emotion' ? EMOTIONS[(k as EmotionKey).emo].label : ''
+          const label = r.track === 'view' ? VIEW_LABEL[(k as ViewKey).view] + ((k as ViewKey).flip ? ' (balik)' : '') : r.track === 'emotion' ? emoLabel((k as EmotionKey).emo) + ((k as EmotionKey).eyes || (k as EmotionKey).mouth ? ' +' : '') : ''
           if (label && !(keys[i + 1] && X(keys[i + 1].f) - cx < x.measureText(label).width + 14)) { x.fillStyle = on ? '#fff' : '#c3c8cc'; x.fillText(label, cx + 9, my) }
           if (k.ease === 'hold') { x.fillStyle = on ? '#fff' : '#ecaa48'; x.fillRect(cx - 5, my - 5, 10, 10) } else diamond(cx, my, 6, on)
         }

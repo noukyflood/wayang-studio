@@ -1,4 +1,5 @@
 import type { Character, Project, Scene, ViewName } from '../../shared/types'
+import { faceAssets } from './artface'
 import { emotionParams, resolveView, type ActorState } from './eval'
 import { chain, scale, translate } from './math'
 import { sceneAssetIds, Stage } from './stage'
@@ -18,7 +19,7 @@ export function characterThumb(p: Project, c: Character, view: ViewName, w: numb
   const job = queue.then(async () => {
     stage ??= new Stage(document.createElement('canvas'), true)
     const cv = stage.g.canvas as HTMLCanvasElement; cv.width = w; cv.height = h
-    await stage.preload(p, r.rig.parts.map((q) => q.assetId))
+    await stage.preload(p, [...r.rig.parts.map((q) => q.assetId), ...faceAssets(r.rig.face)])
     stage.g.begin(w, h, [0, 0, 0, 0])
     const J = Object.values(r.rig.joints), top = Math.min(...J.map((q) => q.y)) - 60, k = Math.min(h / (-top + 20), w / 330)
     stage.drawActor(new Map([[c.id, c]]), new Map(p.assets.map((a) => [a.id, a])), plainState(c, r.name), chain(translate(w / 2, h - 10 * k), scale(k)))
