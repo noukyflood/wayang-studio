@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+# lebih dari 100 MB, ditolak GitHub. Disalin dari FFmpeg di laptop saat npm run package
+vendor/ffmpeg/
+*.log
+.env*
