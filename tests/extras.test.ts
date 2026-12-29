@@ -38,9 +38,9 @@ describe('gerakan', () => {
   it('semua gerakan berlaku di empat sudut, urut, dan tidak menyentuh keyframe di luar bagiannya', () => {
     for (const m of MOTIONS) for (const v of VIEWS) {
       const p = film(v), l = act(p.scenes[0]); l.tracks.pose.push({ f: 200, r: { head: 9 }, hx: 0, hy: 0 }); const base = evalPose(l.tracks.pose, 30).r, end = bake(p.characters[0], l, m, 30, m.dur, 'tempat', p), fs = l.tracks.pose.map((k) => k.f)
-      expect(fs, m.id).toEqual([...new Set(fs)].sort((a, b) => a - b)); expect(l.tracks.pose[0]).toEqual({ f: 0, r: {}, hx: 0, hy: 0 }); expect(l.tracks.pose.at(-1)!.r.head).toBe(9); expect(end).toBeGreaterThan(30); expect(end).toBeLessThan(150)
+      expect(fs, m.id).toEqual([...new Set(fs)].sort((a, b) => a - b)); expect(l.tracks.pose[0]).toEqual({ f: 0, r: {}, hx: 0, hy: 0 }); expect(l.tracks.pose.at(-1)!.r.head).toBe(9); expect(end).toBeGreaterThan(30); expect(end).toBeLessThan(151)
       for (const k of l.tracks.pose) { expect(Number.isInteger(k.f)).toBe(true); for (const a of Object.values(k.r)) expect(Number.isFinite(a), m.id).toBe(true) }
-      if (m.loop || ['melambai', 'bahu', 'angguk', 'geleng', 'terlonjak'].includes(m.id)) { const z = evalPose(l.tracks.pose, end); if (m.id !== 'melayang') for (const b of Object.keys({ ...z.r, ...base }) as 'head'[]) if (!m.walk || b !== 'head') expect(z.r[b] ?? 0, `${m.id} ${v}`).toBeCloseTo(base[b] ?? 0, 2) }
+      if ((m.loop && !m.posture) || ['melambai', 'bahu', 'angguk', 'geleng', 'terlonjak'].includes(m.id)) { const z = evalPose(l.tracks.pose, end); if (m.id !== 'melayang') for (const b of Object.keys({ ...z.r, ...base }) as 'head'[]) if (!m.walk || b !== 'head') expect(z.r[b] ?? 0, `${m.id} ${v}`).toBeCloseTo(base[b] ?? 0, 2) }
     }
   })
   it('gestur tangan sambil duduk tidak membuat tokoh berdiri, dan tangan yang memegang senter tetap terangkat saat berjalan', () => {

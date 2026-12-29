@@ -39,7 +39,9 @@ export const TIP: Record<Bone, Joint> = {
 }
 
 export interface Pt { x: number; y: number }
-export interface Asset { id: ID; name: string; kind: 'image' | 'audio' | 'part'; file: string; w: number; h: number; duration?: number }
+export interface Asset { id: ID; name: string; kind: 'image' | 'audio' | 'part'; file: string; w: number; h: number; duration?: number; stock?: string; spin?: Spin[] } // stock: benda bawaan
+/** Roda yang berputar mengikuti jarak tempuh, digambar di belakang gambarnya. x, y dari tengah gambar. */
+export interface Spin { assetId: ID; x: number; y: number; r: number }
 
 export interface Part { id: ID; bone: Bone; assetId: ID; x: number; y: number; w: number; h: number; z: number; shade?: number; hidden?: boolean }
 
@@ -86,7 +88,8 @@ export interface Character { id: ID; name: string; views: Partial<Record<ViewNam
 export type Ease = 'smooth' | 'linear' | 'hold'
 export interface KeyBase { f: number; ease?: Ease }
 export interface TransformKey extends KeyBase { x: number; y: number; scale: number; rot: number; opacity: number }
-export interface PoseKey extends KeyBase { r: Partial<Record<Bone, number>>; hx: number; hy: number }
+/** s: panjang tulang yang terlihat (1 = utuh), untuk paha yang mengarah ke kamera. over: kaki yang digambar di depan badan. */
+export interface PoseKey extends KeyBase { r: Partial<Record<Bone, number>>; hx: number; hy: number; s?: Partial<Record<Bone, number>>; over?: ('L' | 'R')[] }
 export interface ViewKey extends KeyBase { view: ViewName; flip: boolean }
 export type EmotionName = 'netral' | 'senang' | 'sedih' | 'marah' | 'takut' | 'kaget' | 'curiga' | 'jijik' | 'ngantuk' | 'tertawa' | 'menangis' | 'ngeri' | 'malu' | 'berpikir' | 'bingung' | 'sinis' | 'lega' | 'genit'
 /** emo: nama emosi bawaan atau nama ekspresi buatan sendiri. eyes dan mouth: ambil mata atau mulut dari ekspresi lain. */
@@ -99,8 +102,10 @@ export interface ActorLayer {
   autoBlink: boolean; autoIdle: boolean
   tracks: { transform: TransformKey[]; pose: PoseKey[]; view: ViewKey[]; emotion: EmotionKey[]; mouth: MouthKey[] }
 }
+/** Gambar yang menempel ke tokoh (who = characterId) dari frame from sampai to. Di luar itu diam di tempat terakhirnya. hand kosong = ikut badan. roll: putaran roda tambahan, derajat per detik. */
+export interface Follow { who: ID; hand?: 'L' | 'R'; from: number; to?: number; roll?: number }
 export interface ImageLayer {
-  id: ID; type: 'image'; name: string; assetId: ID; hidden?: boolean; locked?: boolean
+  id: ID; type: 'image'; name: string; assetId: ID; hidden?: boolean; locked?: boolean; flip?: boolean; follow?: Follow; prop?: string // prop: dipasang oleh gerakan sebagai benda ini, tetap berlaku walau gambarnya diganti
   tracks: { transform: TransformKey[] }
 }
 export type Layer = ActorLayer | ImageLayer

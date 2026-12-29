@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ActorLayer, Bone, Layer, Pt, ViewName, ViewRig } from '../../shared/types'
+import { BONES, type ActorLayer, type Bone, type Layer, type Pt, type ViewName, type ViewRig } from '../../shared/types'
 import { cameraWithShake, evalCamera, evalPose, evalTransform, evalView, resolveView, type Pose } from '../core/eval'
 import { lampPos, torchAim } from '../core/fx'
 import { hexColor } from '../core/gl'
@@ -7,6 +7,7 @@ import { apply, chain, dist, angle, invert, mul, rotate, scale, translate, wrap,
 import { actorMatrix, aimBone, boneMatrices, pivotPos, solveLimb, tipPos } from '../core/rig'
 import { nextScene } from '../core/player'
 import { cameraMatrix, sceneAssetIds, Stage } from '../core/stage'
+import { anchor, imageMat } from '../core/attach'
 import { charById, endMerge, findLayer, get, patchFx, scene, set, setCamera, setPose, setTransform, useApp } from '../core/state'
 
 type HandleKind = { k: 'ik'; b1: Bone; b2: Bone } | { k: 'fk'; b: Bone } | { k: 'hip' } | { k: 'scale' } | { k: 'rot' } | { k: 'fx'; id: string; x: 'x' | 'tx'; y: 'y' | 'ty' }
@@ -56,12 +57,16 @@ export function StageView() {
     const localBox = (l: Layer): Box | null => {
       if (l.type === 'image') { const a = get().project!.assets.find((x) => x.id === l.assetId); return a ? { x0: -a.w / 2, y0: -a.h / 2, x1: a.w / 2, y1: a.h / 2 } : null }
       const c = actorCtx(l); if (!c) return null
-      const J = Object.values(c.rig.joints); return { x0: Math.min(...J.map((p) => p.x)) - 50, x1: Math.max(...J.map((p) => p.x)) + 50, y0: Math.min(...J.map((p) => p.y)) - 45, y1: 6 }
+      const P = c.pose, low = P.hy > 60 || Math.abs(P.r.hip ?? 0) > 30 || Math.abs(P.r.legL ?? 0) + Math.abs(P.r.legR ?? 0) > 80, J = Object.values(c.rig.joints)
+      if (low) { const bm = boneMatrices(c.rig, c.view, P), Q = BONES.flatMap((b) => [pivotPos(c.rig, bm, b), tipPos(c.rig, bm, b)]); return { x0: Math.min(...Q.map((p) => p.x)) - 50, x1: Math.max(...Q.map((p) => p.x)) + 50, y0: Math.min(...Q.map((p) => p.y)) - 45, y1: Math.max(...Q.map((p) => p.y)) + 14 } } // duduk dan tidur: kotak mengikuti badannya
+      return { x0: Math.min(...J.map((p) => p.x)) - 50, x1: Math.max(...J.map((p) => p.x)) + 50, y0: Math.min(...J.map((p) => p.y)) - 45, y1: 6 }
     }
     const layerMat = (l: Layer): Mat => {
       const tf = evalTransform(l.tracks.transform, get().frame)
-      return mul(viewMat(), l.type === 'actor' ? actorMatrix(tf, evalView(l.tracks.view, get().frame)) : chain(translate(tf.x, tf.y), rotate(tf.rot), scale(tf.scale)))
+      return mul(viewMat(), l.type === 'actor' ? actorMatrix(tf, evalView(l.tracks.view, get().frame)) : imageMat(charById, scene(), l, get().frame, get().project!.fps))
     }
+    /** Ruang tempat posisi gambar dihitung: panggung, atau tokoh yang ditempelinya. */
+    const spaceOf = (l: Layer): Mat => { const a = l.type === 'image' && l.follow && anchor(charById, scene(), l.follow, get().frame, get().project!.fps); return a ? mul(viewMat(), a) : viewMat() }
     const fxHandles = (): Handle[] => { // lampu dan senter yang tidak dipegang tokoh
       const { sel, project } = get(), q = sel?.type === 'fx' && !get().playing ? scene().fx?.find((v) => v.id === sel.id) : undefined; if (!q || (q.kind !== 'lampu' && (q.kind !== 'senter' || q.who))) return []
       const m = viewMat(), out: Handle[] = [{ p: apply(m, lampPos(q, project!)), kind: { k: 'fx', id: q.id, x: 'x', y: 'y' }, label: q.kind === 'lampu' ? 'Lampu' : 'Asal cahaya' }]
@@ -168,15 +173,15 @@ export function StageView() {
       const t = pick(p0)
       if (!t) { set({ sel: null, keys: [] }); return }
       if (t.id !== l?.id) set({ sel: { type: 'layer', id: t.id }, keys: [] })
-      const t0 = evalTransform(t.tracks.transform, get().frame), vm = invert(viewMat()), a = apply(vm, p0)
+      const t0 = evalTransform(t.tracks.transform, get().frame), vm = invert(spaceOf(t)), a = apply(vm, p0)
       drag = (p) => { if (dist(p, p0) < 3) return; const b = apply(vm, p); let dx = b.x - a.x, dy = b.y - a.y; if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0 } setTransform(t.id, { x: Math.round(t0.x + dx), y: Math.round(t0.y + dy) }, mk) }
     }
     const startHandle = (h: Handle, l: Layer, p0: Pt, mk: string): ((p: Pt, e: PointerEvent) => void) => {
       const f = get().frame, tf = evalTransform(l.tracks.transform, f), k = h.kind
       if (k.k === 'scale' || k.k === 'rot') {
-        const b = localBox(l)!, o = apply(layerMat(l), l.type === 'actor' ? { x: 0, y: 0 } : { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }), d0 = dist(p0, o), a0 = angle(o, p0)
+        const b = localBox(l)!, o = apply(layerMat(l), l.type === 'actor' ? { x: 0, y: 0 } : { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }), d0 = dist(p0, o), a0 = angle(o, p0), sp = spaceOf(l), turn = sp[0] * sp[3] - sp[1] * sp[2] < 0 ? -1 : 1
         return k.k === 'scale' ? (p) => setTransform(l.id, { scale: +Math.max(0.02, (tf.scale * dist(p, o)) / d0).toFixed(3) }, mk)
-          : (p, e) => { let r = tf.rot + wrap(angle(o, p) - a0); if (e.shiftKey) r = Math.round(r / 15) * 15; setTransform(l.id, { rot: +r.toFixed(1) }, mk) }
+          : (p, e) => { let r = tf.rot + wrap(angle(o, p) - a0) * turn; if (e.shiftKey) r = Math.round(r / 15) * 15; setTransform(l.id, { rot: +r.toFixed(1) }, mk) }
       }
       const c = actorCtx(l as ActorLayer)!, inv = invert(c.m), off = { x: h.p.x - p0.x, y: h.p.y - p0.y }
       const local = (p: Pt) => apply(inv, { x: p.x + off.x, y: p.y + off.y })

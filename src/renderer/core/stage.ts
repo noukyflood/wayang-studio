@@ -1,10 +1,11 @@
-import type { Asset, Character, FaceRig, ID, Project, Scene } from '../../shared/types'
+import type { Asset, Character, FaceRig, ID, Part, Project, Scene } from '../../shared/types'
 import { cameraWithShake, evalCamera, evalScene, resolveView, type ActorState, type Camera } from './eval'
 import { artBox, artKey, drawArt, faceAssets, useArt } from './artface'
 import { drawFace, faceBox, faceKey } from './face'
 import { GL, hexColor, type Tex } from './gl'
 import { chain, matScale, mul, rotate, scale, translate, type Mat } from './math'
 import { FxRenderer } from './fx'
+import { imageMat, spinAngle, spins } from './attach'
 import { actorMatrix, boneMatrices } from './rig'
 import { SubRenderer } from './subs'
 
@@ -73,7 +74,7 @@ export class Stage {
     const face = v.rig.face, art = useArt(face)
     let faceDone = !art && !face.show
     const doFace = () => { faceDone = true; this.drawFaceQuad(key, face, s, mul(root, bones.head), s.tf.opacity, assets) }
-    for (const p of [...v.rig.parts].sort((a, b) => a.z - b.z)) {
+    for (const p of layered(v.rig.parts, s.pose.over)) {
       if (art && p.bone === 'head') { if (!faceDone) doFace(); continue } // kepalanya diganti gambar ekspresi
       if (!art && !faceDone && p.z > face.z) doFace()
       if (p.hidden) continue
@@ -111,8 +112,10 @@ export class Stage {
       if (s.tf.opacity <= 0.002) continue
       if (s.layer.type === 'actor') this.drawActor(chars, assets, s as ActorState, view)
       else {
-        const a = assets.get(s.layer.assetId), t = this.texture(a)
-        if (t && a) this.g.quad(t, chain(view, translate(s.tf.x, s.tf.y), rotate(s.tf.rot), scale(s.tf.scale)), -a.w / 2, -a.h / 2, a.w, a.h, s.tf.opacity)
+        const l = s.layer, a = assets.get(l.assetId), t = this.texture(a); if (!t || !a) continue
+        const w = l.follow || a.spin || l.flip ? imageMat((id) => chars.get(id), scene, l, f, p.fps) : chain(translate(s.tf.x, s.tf.y), rotate(s.tf.rot), scale(s.tf.scale)), m = mul(view, w)
+        for (const q of spins(a)) { const b = assets.get(q.assetId), z = this.texture(b); if (z && b) this.g.quad(z, chain(m, translate(q.x, q.y), rotate(spinAngle(w, q.r, l, f, p.fps))), -b.w / 2, -b.h / 2, b.w, b.h, s.tf.opacity) }
+        this.g.quad(t, m, -a.w / 2, -a.h / 2, a.w, a.h, s.tf.opacity)
       }
     }
   }
@@ -130,13 +133,19 @@ export class Stage {
   }
 }
 
+/** Urutan gambar bagian tubuh. over: kaki yang diangkat ke depan badan, tapi tetap di belakang kepala dan lengan. */
+function layered(parts: Part[], over?: ('L' | 'R')[]): Part[] {
+  const list = [...parts].sort((a, b) => a.z - b.z); if (!over?.length) return list
+  const up = list.filter((p) => over.some((s) => p.bone === `leg${s}` || p.bone === `shin${s}` || p.bone === `foot${s}`)), rest = list.filter((p) => !up.includes(p))
+  const at = rest.findLastIndex((p) => p.bone === 'torso' || p.bone === 'hip') + 1; return [...rest.slice(0, at), ...up, ...rest.slice(at)]
+}
 export const cameraMatrix = (c: Camera, p: { width: number; height: number }): Mat =>
   chain(translate(p.width / 2, p.height / 2), scale(c.zoom), rotate(-c.rot), translate(-c.x, -c.y))
 
 export function sceneAssetIds(p: Project, scene: Scene): Set<ID> {
   const ids = new Set<ID>()
   for (const l of scene.layers) {
-    if (l.type === 'image') ids.add(l.assetId)
+    if (l.type === 'image') { ids.add(l.assetId); for (const q of p.assets.find((a) => a.id === l.assetId)?.spin ?? []) ids.add(q.assetId) }
     else for (const v of Object.values(p.characters.find((c) => c.id === l.characterId)?.views ?? {})) { for (const part of v.parts) ids.add(part.assetId); for (const id of faceAssets(v.face)) ids.add(id) }
   }
   return ids

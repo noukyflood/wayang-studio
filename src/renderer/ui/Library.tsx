@@ -30,11 +30,17 @@ export function Library() {
           : <p className="hint">Pakai tokoh bawaan, atau ubah gambar lu jadi wayang yang bisa digerakkan.</p>}
       </Section>
       <Section title="Properti" right={<button className="btn sm" onClick={() => importImages('prop')}><Icon n="plus" s={13} />Gambar</button>}>
-        {images.some((a) => !isBg(a)) ? <div className="thumbs prop">{images.filter((a) => !isBg(a)).map((a) => <button key={a.id} title={`Tambah ${a.name}`} onClick={() => addImageLayer(a, 'prop')}><img src={assetUrl(a)} alt={a.name} /></button>)}</div> : <p className="hint">Motor, meja, HP, dan benda lain. Paling enak PNG transparan.</p>}
+        {images.some((a) => !isBg(a)) ? <div className="thumbs prop">{images.filter((a) => !isBg(a)).map((a) => <button key={a.id} title={`Tambah ${a.name}`} onClick={() => addImageLayer(a, 'prop')}><PropImg a={a} /></button>)}</div> : <p className="hint">Motor, meja, HP, dan benda lain. Paling enak PNG transparan.</p>}
       </Section>
       {adding && <AddCharacter onClose={() => setAdding(false)} />}
     </aside>
   )
+}
+/** Gambar benda beserta rodanya. */
+function PropImg({ a }: { a: Asset }) {
+  const p = useApp((s) => s.project)!, box = (x: number, y: number, w: number, h: number) => ({ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` })
+  if (!a.spin) return <img src={assetUrl(a)} alt={a.name} />
+  return <span className="withwheels" style={{ aspectRatio: `${a.w} / ${a.h}` }}>{a.spin.map((q, i) => { const w = p.assets.find((x) => x.id === q.assetId); return w && <img key={i} src={assetUrl(w)} alt="" style={box(0.5 + (q.x - w.w / 2) / a.w, 0.5 + (q.y - w.h / 2) / a.h, w.w / a.w, w.h / a.h)} /> })}<img src={assetUrl(a)} alt={a.name} style={box(0, 0, 1, 1)} /></span>
 }
 function AddCharacter({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('')

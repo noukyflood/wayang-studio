@@ -135,13 +135,40 @@ Tiap tokoh hanya bicara di barisnya sendiri. Nama harus sama dengan nama tokoh d
 
 Pilih tokohnya, taruh playhead di titik mulai, lalu klik gerakannya di panel `Gerakan`. Playhead pindah ke akhir gerakan, jadi gerakan berikutnya bisa langsung disambung: jalan, duduk, bicara.
 
-- **Pindah:** jalan, mengendap, lari. Pilih arahnya. Mendekat dan menjauh mengubah ukuran tokoh, dan memakai sudut depan atau belakang.
-- **Badan, Tangan, Kepala, Reaksi:** duduk, jongkok, menunjuk, menelepon, mengangguk, terlonjak, gemetar, jatuh, dan lainnya. Gerakan tangan dan kepala bisa dipasang sambil duduk.
+- **Pindah:** jalan, mengendap, lari, merangkak. Pilih arahnya. Mendekat dan menjauh mengubah ukuran tokoh, dan memakai sudut depan atau belakang.
+- **Duduk:** di kursi, bersila, cangkruk, selonjor, peluk lutut, bersimpuh, jongkok.
+- **Tidur:** telentang, miring, tengkurap, ketiduran sambil duduk, lalu bangun lagi. Matanya terpejam sendiri dan terbuka lagi waktu bangun.
+- **Kendaraan:** naik motor dan dibonceng.
+- **Kegiatan:** ngopi, makan, main HP, berdoa, tepuk tangan, menguap, ngulet. Bisa dipasang sambil duduk, misalnya cangkruk dulu lalu ngopi.
+- **Badan, Tangan, Kepala, Reaksi:** bersandar, joget, menunjuk, menelepon, bersedekap, mengangguk, tertawa, menangis, terlonjak, gemetar, jatuh, dan lainnya. Gerakan tangan dan kepala juga bisa dipasang sambil duduk.
 - Tandai Awal dan Akhir (`I` dan `O`) kalau gerakan yang berulang harus mengisi bagian tertentu.
-- `Berdiri biasa` di bagian Badan mengembalikan tokoh yang duduk atau jatuh.
+- `Berdiri biasa` mengembalikan tokoh yang duduk, tidur, atau jatuh.
+- Centang `Langsung di posisinya` kalau adegannya dimulai saat tokoh sudah duduk, tidur, atau di atas motor.
 - **Buatan sendiri:** tandai bagian yang gerakannya sudah bagus, beri nama, lalu simpan. Bisa dipakai tokoh lain dan project lain.
 
 Hasilnya keyframe biasa, jadi tetap bisa diubah satu per satu. Gerakan baru mengganti keyframe pose yang sudah ada di bagian itu.
+
+### Motor, kursi, dan benda lain
+
+![Bima cangkruk sambil ngopi, Sari duduk di kursi](docs/gambar/gerakan-duduk.png)
+
+Kursi, bangku, kasur, motor, gelas, HP, dan piring ikut terpasang bersama gerakannya. Kalau tidak perlu, matikan centangnya di panel `Gerakan`.
+
+**Pakai gambar sendiri.** Klik bendanya di timeline, lalu klik `Ganti gambar`. Letak dan gerakannya tetap, dan gerakan berikutnya memakai gambar itu juga. Gambar motor harus tampak samping. Kalau hadapnya terbalik, centang `Balik kiri-kanan`. Roda yang berputar hanya ada di motor bawaan.
+
+**Naik motor**
+
+![Boncengan naik motor](docs/gambar/gerakan-motor.png)
+
+1. Taruh tokohnya di sisi layar tempat motornya datang.
+2. Pilih `Kendaraan`, tentukan arah dan lamanya, lalu klik `Naik motor`.
+3. Untuk boncengan, kembalikan playhead ke awal, klik tokoh kedua, lalu klik `Dibonceng`.
+
+Dengan arah `Di tempat`, rodanya berputar tapi motornya diam. Geser background-nya ke arah sebaliknya supaya terlihat jalan.
+
+**Tempelkan gambar apa saja ke tokoh.** Klik gambarnya, lalu pilih tokohnya di `Menempel ke tokoh`: ikut badan, tangan kanan, atau tangan kiri. Atur juga mulai dan sampai frame berapa. Contohnya payung atau tas.
+
+![Tidur telentang di kasur](docs/gambar/gerakan-tidur.png)
 
 ## Suasana
 

@@ -2,9 +2,10 @@ import { produce, setAutoFreeze } from 'immer'
 import { create } from 'zustand'
 import { cuesToFrames } from '../../shared/align'
 import { parseScript, sameName, splitScript } from '../../shared/script'
-import { clipDur, clipIn, uid, type ActorLayer, type Asset, type AudioClip, type CameraKey, type Character, type EmotionKey, type Fx, type FxKind, type ID, type ImageLayer, type KeyBase, type Layer, type MouthKey, type PoseKey, type Project, type Scene, type Sub, type SubStyle, type TrackName, type TransformKey, type ViewKey, type ViewName, type Viseme } from '../../shared/types'
+import { clipDur, clipIn, uid, type ActorLayer, type Asset, type AudioClip, type CameraKey, type Character, type EmotionKey, type Follow, type Fx, type FxKind, type ID, type ImageLayer, type KeyBase, type Layer, type MouthKey, type PoseKey, type Project, type Scene, type Sub, type SubStyle, type TrackName, type TransformKey, type ViewKey, type ViewName, type Viseme } from '../../shared/types'
 import { evalCamera, evalEmotion, evalMouth, evalPose, evalTransform, evalView, keyIndex, type Pose } from './eval'
 import { FX } from './fx'
+import { anchor, attach, cutFollow, detach, type CharOf } from './attach'
 import { clearImages } from './stage'
 import { styleOf } from './subs'
 
@@ -99,7 +100,7 @@ export const setPose = (id: ID, pose: Pose, merge: string | null = null, f = get
     const t = (findLayer(s, id) as ActorLayer).tracks
     // Kalau sudut berganti tepat di frame ini, pose sebelumnya ditahan supaya tidak bergeser pelan menuju pose baru
     if (f > 0 && t.view.some((k) => k.f === f) && !t.pose.some((k) => k.f === f || k.f === f - 1)) putKey(t.pose, { ...evalPose(t.pose, f - 1), f: f - 1 })
-    putKey(t.pose, { ...pose, f })
+    putKey(t.pose, { s: undefined, over: undefined, ...pose, f })
   }, merge)
 export const setView = (id: ID, patch: Partial<ViewKey>, f = get().frame) =>
   edit((_, s) => { const t = (findLayer(s, id) as ActorLayer).tracks.view; putKey(t, { ...evalView(t, f), ...patch, f }) })
@@ -171,7 +172,7 @@ export function copyKeys() {
 }
 export function pasteKeys() {
   const { sel, frame } = get()
-  if (layerClip) { const l = freshLayer(layerClip); edit((_, s) => { s.layers.push(l) }); set({ sel: { type: 'layer', id: l.id }, keys: [] }); return }
+  if (layerClip) { const l = freshLayer(layerClip); if (l.type === 'image' && l.follow && !scene().layers.some((x) => x.type === 'actor' && x.characterId === (l as ImageLayer).follow!.who)) { l.follow = undefined; l.tracks.transform = [{ ...l.tracks.transform[0], f: 0, x: 0, y: 0 }] } edit((_, s) => { s.layers.push(l) }); set({ sel: { type: 'layer', id: l.id }, keys: [] }); return }
   if (!clip.length) return
   const id = sel?.type === 'camera' ? CAMERA : sel?.type === 'layer' ? sel.id : null
   if (!id) return toast('Pilih tokoh atau kamera tujuan dulu.')
@@ -211,11 +212,23 @@ export function addActor(characterId: ID) {
   })
   set({ sel: { type: 'layer', id }, keys: [] })
 }
-export function removeLayer(id: ID) { edit((_, s) => { s.layers = s.layers.filter((l) => l.id !== id) }); set({ sel: null, keys: [] }) }
+const charIn = (p: Project): CharOf => (id) => p.characters.find((c) => c.id === id)
+export function removeLayer(id: ID) {
+  edit((p, s) => { // benda yang menempel ke tokoh ini tetap di tempat terakhirnya
+    const gone = findLayer(s, id), who = gone?.type === 'actor' ? gone.characterId : null
+    s.layers = s.layers.map((l) => (who && l.type === 'image' && l.follow?.who === who ? detach(charIn(p), s, l, get().frame, p.fps) : l)).filter((l) => l.id !== id)
+  }); set({ sel: null, keys: [] })
+}
+/** Tempelkan gambar ke tokoh, atau lepas (null). Gambarnya tidak bergeser di frame ini. */
+export const setFollow = (id: ID, g: Follow | null) => edit((p, s) => { const i = s.layers.findIndex((l) => l.id === id), l = s.layers[i]; if (l?.type !== 'image') return; const f = get().frame; s.layers[i] = g ? attach(charIn(p), s, l, g, f, p.fps) : detach(charIn(p), s, l, f, p.fps) })
+export const patchFollow = (id: ID, patch: Partial<Follow>, merge: string | null = null) => edit((_, s) => { const l = findLayer(s, id); if (l?.type === 'image' && l.follow) Object.assign(l.follow, patch) }, merge)
+/** Ganti gambarnya saja. Lebar, letak, dan gerakannya tetap. */
+export const swapImage = (id: ID, a: Asset) => edit((p, s) => { const l = findLayer(s, id); if (l?.type !== 'image') return; const old = p.assets.find((x) => x.id === l.assetId); if (!p.assets.some((x) => x.id === a.id)) p.assets.push(a); l.assetId = a.id; if (old) for (const k of l.tracks.transform) k.scale = +((k.scale * old.w) / a.w).toFixed(5) })
+
 export function moveLayer(id: ID, d: 1 | -1) {
   edit((_, s) => { const i = s.layers.findIndex((l) => l.id === id), j = i + d; if (i < 0 || j < 0 || j >= s.layers.length) return; const [l] = s.layers.splice(i, 1); s.layers.splice(j, 0, l) })
 }
-export function patchLayer(id: ID, patch: Partial<Pick<Layer, 'name' | 'hidden' | 'locked'>> & Partial<Pick<ActorLayer, 'autoBlink' | 'autoIdle'>>, merge: string | null = null) { edit((_, s) => { Object.assign(findLayer(s, id)!, patch) }, merge) }
+export function patchLayer(id: ID, patch: Partial<Pick<Layer, 'name' | 'hidden' | 'locked'>> & Partial<Pick<ActorLayer, 'autoBlink' | 'autoIdle'>> & Partial<Pick<ImageLayer, 'flip'>>, merge: string | null = null) { edit((_, s) => { Object.assign(findLayer(s, id)!, patch) }, merge) }
 export function addAudio(a: Asset) {
   const id = uid(), start = get().frame
   edit((p, s) => {
@@ -267,6 +280,7 @@ export function rescaleFps(p: Project, fps: number) {
     s.length = Math.max(1, r(s.length))
     for (const a of s.audio) a.start = r(a.start)
     for (const x of s.fx ?? []) { x.from = r(x.from); if (x.to !== undefined) x.to = Math.max(x.from + 1, r(x.to)) }
+    for (const l of s.layers) if (l.type === 'image' && l.follow) { const g = l.follow; g.from = r(g.from); if (g.to !== undefined) g.to = Math.max(g.from, r(g.to)) }
     for (const x of s.subs ?? []) { x.a = r(x.a); x.b = Math.max(x.a + 1, r(x.b)); if (x.w) x.w = x.w.map(r) }
     for (const t of [s.camera, ...s.layers.flatMap((l) => Object.values(l.tracks))] as KeyBase[][]) {
       const m = new Map<number, KeyBase>(); for (const x of t) m.set(r(x.f), { ...x, f: r(x.f) })
@@ -288,13 +302,15 @@ const freeSceneName = (p: Project) => { let n = p.scenes.length + 1; while (p.sc
 /** Potong efek di frame at. Waktu di paruh kedua dilanjutkan (from jadi minus), jadi hujan dan kabut tidak melompat. */
 const cutFx = (x: Fx, at: number): [Fx | null, Fx | null] => [x.from < at ? x : null, (x.to ?? Infinity) > at ? { ...x, id: uid(), from: x.from - at, ...(x.from > 0 ? { late: true } : {}), ...(x.to !== undefined ? { to: x.to - at } : {}) } : null]
 /** Keadaan adegan di frame f, jadi titik awal adegan lanjutan. */
-export function snapshotScene(s: Scene, f: number, name: string, length: number): Scene {
+export function snapshotScene(s: Scene, f: number, name: string, length: number, p?: Project): Scene {
+  // Motor yang masih dinaiki di frame terakhir tetap di bawah tokohnya; lanjut jalan kalau gerakan naik motornya dipasang lagi
+  const hold = (l: Layer): Layer => { const g = l.type === 'image' && p && l.follow; if (!g || l.type !== 'image') return l; const on = f >= g.from && f <= (g.to ?? Infinity); return on ? { ...l, follow: { ...g, from: g.from - f, to: g.roll || g.to === undefined ? undefined : 0 } } : detach(charIn(p), s, l, f, p.fps) }
   const one = (l: Layer): Layer => ({ ...l, id: uid(), tracks: Object.fromEntries(Object.entries(l.tracks).map(([n, t]) => [n, n === 'mouth' ? [] : [{ ...stateKey(n as TrackName, t as KeyBase[], f), f: 0 }]])) } as Layer)
-  return { id: uid(), name, length, audio: [], ...(s.fx?.length ? { fx: s.fx.flatMap((x) => cutFx(x, s.length)[1] ?? []).map((x) => ({ ...x, to: undefined })) } : {}), layers: s.layers.map(one), camera: [{ ...(stateKey('camera', s.camera, f) as CameraKey), f: 0 }] }
+  return { id: uid(), name, length, audio: [], ...(s.fx?.length ? { fx: s.fx.flatMap((x) => cutFx(x, s.length)[1] ?? []).map((x) => ({ ...x, to: undefined })) } : {}), layers: s.layers.map(hold).map(one), camera: [{ ...(stateKey('camera', s.camera, f) as CameraKey), f: 0 }] }
 }
 export function addScene(kind: 'kosong' | 'lanjutan' | 'salinan') {
   const p = get().project!, s = scene(p), name = freeSceneName(p)
-  const n = kind === 'kosong' ? emptyScene(name, p.fps * 5) : kind === 'lanjutan' ? snapshotScene(s, s.length - 1, name, p.fps * 5)
+  const n = kind === 'kosong' ? emptyScene(name, p.fps * 5) : kind === 'lanjutan' ? snapshotScene(s, s.length - 1, name, p.fps * 5, p)
     : { ...structuredClone(s), id: uid(), name: s.name + ' (salinan)', layers: s.layers.map(freshLayer), audio: s.audio.map((a) => ({ ...structuredClone(a), id: uid() })), fx: s.fx?.map((x) => ({ ...x, id: uid() })), subs: s.subs?.map((x) => ({ ...x, id: uid() })) }
   edit((q) => { q.scenes.splice(q.scenes.findIndex((x) => x.id === s.id) + 1, 0, n) }); gotoScene(n.id)
 }
@@ -320,7 +336,7 @@ export function cutScene(p: Project, s: Scene, at: number, name: string): [Scene
     return [{ ...stateKey(n as TrackName, t, at), f: 0, ...(prev.ease ? { ease: prev.ease } : {}) } as KeyBase, ...rest]
   }
   const map = (l: Layer, fn: (n: string, t: KeyBase[]) => KeyBase[]) => Object.fromEntries(Object.entries(l.tracks).map(([n, t]) => [n, fn(n, t as KeyBase[])]))
-  const A: AudioClip[] = [], B: AudioClip[] = []
+  const A: AudioClip[] = [], B: AudioClip[] = [], halves = s.layers.map((l) => (l.type === 'image' ? cutFollow(charIn(p), s, l, at, p.fps) : [l, l]) as [Layer, Layer])
   for (const c of s.audio) {
     const end = c.start + clipDur(c, assets.get(c.assetId)) * p.fps
     if (end <= at) { A.push(c); continue }
@@ -334,8 +350,8 @@ export function cutScene(p: Project, s: Scene, at: number, name: string): [Scene
   const subs: [Sub | null, Sub | null][] = (s.subs ?? []).map((x) => [x.a < at ? { ...x, b: Math.min(x.b, at) } : null, x.b > at ? { ...x, id: uid(), a: Math.max(0, x.a - at), b: x.b - at, ...(x.w ? { w: x.w.map((f) => f - at) } : {}) } : null])
   const extra = (i: 0 | 1) => ({ ...(s.fx ? { fx: some(fx.map((x) => x[i])) } : {}), ...(s.subs ? { subs: some(subs.map((x) => x[i])) } : {}) })
   return [
-    { ...s, ...extra(0), length: at, audio: A, camera: left('camera', s.camera), layers: s.layers.map((l) => ({ ...l, tracks: map(l, left) } as Layer)) },
-    { id: uid(), name, ...extra(1), length: s.length - at, audio: B, camera: right('camera', s.camera) as CameraKey[], layers: s.layers.map((l) => ({ ...l, id: uid(), tracks: map(l, right) } as Layer)) },
+    { ...s, ...extra(0), length: at, audio: A, camera: left('camera', s.camera), layers: halves.map(([l]) => ({ ...l, tracks: map(l, left) } as Layer)) },
+    { id: uid(), name, ...extra(1), length: s.length - at, audio: B, camera: right('camera', s.camera) as CameraKey[], layers: halves.map(([, l]) => ({ ...l, id: uid(), tracks: map(l, right) } as Layer)) },
   ]
 }
 export function splitScene() {

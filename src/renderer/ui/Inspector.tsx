@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { textToWords } from '../../shared/align'
 import { parseScript, sameName, spokenText } from '../../shared/script'
-import { clipDur, clipIn, VIEW_LABEL, VIEWS, VISEMES, type ActorLayer, type AudioClip, type Character, type Ease, type EmotionKey, type FaceRig, type ID, type Viseme } from '../../shared/types'
+import { clipDur, clipIn, VIEW_LABEL, VIEWS, VISEMES, type ActorLayer, type AudioClip, type Character, type Ease, type EmotionKey, type FaceRig, type Follow, type ID, type ImageLayer, type Viseme } from '../../shared/types'
 import { applyMove, applyShot, frameShot, type Framing, type Move } from '../core/camera'
 import { artBox, drawArt, tilted, useArt } from '../core/artface'
 import { emoLabel, emotionParams, EYE_SETS, EMOTIONS, evalCamera, evalEmotion, evalMouth, evalPose, evalTransform, evalView, expressions, keyIndex, MOUTH_SETS, resolveView, type Pose } from '../core/eval'
 import { drawFace, facePart } from '../core/face'
 import { loadImage, readyImage } from '../core/stage'
-import { busy } from '../core/library'
-import { applyLipsync, audioEnd, charById, deleteKeys, edit, endMerge, findLayer, get, patchAudio, patchLayer, patchScene, removeAudio, removeLayer, scene, set, setCamera, setEmotion, setFps, setMouth, setPose, setTransform, setView, speakerRanges, toast, tracksOf, useApp } from '../core/state'
+import { busy, imageAsset } from '../core/library'
+import { applyLipsync, audioEnd, charById, deleteKeys, edit, endMerge, findLayer, get, patchAudio, patchFollow, patchLayer, patchScene, removeAudio, removeLayer, scene, set, setCamera, setEmotion, setFollow, setFps, setMouth, setPose, setTransform, setView, speakerRanges, swapImage, toast, tracksOf, useApp } from '../core/state'
 import { Check, Icon, IconBtn, Num, Section, Slider } from './bits'
 import { FxPanel, MotionSection, SubPanel } from './Extras'
 import { CharThumb } from './Library'
@@ -24,7 +24,7 @@ export function Inspector() {
   return (
     <aside className="inspector">
       {keys.length > 0 && <KeyPanel />}
-      {sel?.type === 'camera' ? <CameraPanel /> : sel?.type === 'fx' ? <FxPanel id={sel.id} /> : sel?.type === 'sub' ? <SubPanel id={sel.id} /> : clip ? <AudioPanel clip={clip} /> : layer?.type === 'actor' ? <ActorPanel l={layer} /> : layer ? <><LayerHead id={layer.id} name={layer.name} /><TransformPanel id={layer.id} /></> : <ProjectPanel />}
+      {sel?.type === 'camera' ? <CameraPanel /> : sel?.type === 'fx' ? <FxPanel id={sel.id} /> : sel?.type === 'sub' ? <SubPanel id={sel.id} /> : clip ? <AudioPanel clip={clip} /> : layer?.type === 'actor' ? <ActorPanel l={layer} /> : layer ? <ImagePanel l={layer} /> : <ProjectPanel />}
     </aside>
   )
 }
@@ -53,6 +53,29 @@ function TransformPanel({ id }: { id: ID }) {
         <Num label="Ukuran" unit="%" value={t.scale * 100} min={1} max={2000} onChange={(v, m) => setTransform(id, { scale: v / 100 }, m)} /><Num label="Putar" unit="°" value={t.rot} onChange={(rot, m) => setTransform(id, { rot }, m)} /></div>
       <Slider label="Terlihat" min={0} max={1} value={t.opacity} onChange={(opacity, m) => setTransform(id, { opacity }, m)} show={(v) => Math.round(v * 100) + '%'} />
     </Section>
+  )
+}
+const picture = async (l: ImageLayer) => { const files = await busy('Memasukkan gambar…', () => window.api.importFiles('image')); if (files?.[0]) { const a = await busy('Memasukkan gambar…', () => imageAsset(files[0].file, files[0].name)); if (a && findLayer(scene(), l.id)) swapImage(l.id, a) } }
+function ImagePanel({ l }: { l: ImageLayer }) {
+  const p = useApp((s) => s.project)!, s = scene(p), actors = s.layers.filter((x): x is ActorLayer => x.type === 'actor'), g = l.follow, a = p.assets.find((x) => x.id === l.assetId), last = s.length - 1, up = (patch: Partial<Follow>, m: string | null = null) => patchFollow(l.id, patch, m)
+  return (
+    <>
+      <LayerHead id={l.id} name={l.name} />
+      <Section title="Gambar" right={<button className="btn sm" onClick={() => picture(l)}>Ganti gambar</button>}>
+        <Check label="Balik kiri-kanan" value={!!l.flip} onChange={(flip) => patchLayer(l.id, { flip })} />
+        {l.prop && <p className="hint">Punya gambar sendiri? Ganti di sini. Letak dan gerakannya tetap, dan gerakan berikutnya memakai gambar itu juga.</p>}
+      </Section>
+      {(actors.length > 0 || g) && <Section title="Menempel ke tokoh">
+        <label className="fld">Ikut<select value={g?.who ?? ''} onChange={(e) => setFollow(l.id, e.target.value ? { who: e.target.value, from: 0, ...(g?.hand ? { hand: g.hand } : {}) } : null)}><option value="">Tidak menempel</option>{actors.map((x) => <option key={x.id} value={x.characterId}>{x.name}</option>)}{g && !actors.some((x) => x.characterId === g.who) && <option value={g.who}>Tokoh yang sudah dihapus</option>}</select></label>
+        {g && <>
+          <div className="seg fill">{([[undefined, 'Badan'], ['R', 'Tangan kanan'], ['L', 'Tangan kiri']] as [Follow['hand'], string][]).map(([h, n]) => <button key={n} className={g.hand === h ? 'on' : ''} onClick={() => setFollow(l.id, { ...g, hand: h })}>{n}</button>)}</div>
+          <div className="nums"><Num label="Mulai frame" value={g.from} min={-1e6} max={g.to ?? last} onChange={(from, m) => up({ from }, m)} /><Num label="Sampai frame" value={Math.min(g.to ?? last, last)} min={g.from} max={last} onChange={(to, m) => up({ to: to >= last ? undefined : to }, m)} /></div>
+          {a?.spin && <div className="row"><Num label="Putaran roda di tempat" unit="°/dtk" min={-3000} max={3000} step={30} value={g.roll ?? 0} onChange={(roll, m) => up({ roll: roll || undefined }, m)} /></div>}
+          <p className="hint">Ikut bergerak bersama tokohnya di antara frame itu. Sebelum dan sesudahnya diam di tempat.</p>
+        </>}
+      </Section>}
+      <TransformPanel id={l.id} />
+    </>
   )
 }
 /** Wajah kecil untuk tombol. only: hanya daerah mata atau mulut. */
@@ -110,7 +133,7 @@ function ActorPanel({ l }: { l: ActorLayer }) {
   if (!c) return <p className="hint pad">Data tokoh ini tidak ada lagi di project.</p>
   const v = evalView(l.tracks.view, f), pose = evalPose(l.tracks.pose, f), rv = resolveView(c, v.view)
   const own = rv?.name !== 'back' && rv?.rig.face, face = own && useArt(own) ? own : (c.views.front ?? c.views.quarter ?? c.views.side)?.face, drawn = face && !useArt(face), ek = l.tracks.emotion[Math.max(0, keyIndex(l.tracks.emotion, f))], gaze = evalEmotion(l.tracks.emotion, f), m = evalMouth(l.tracks.mouth, f)
-  const mirror = () => { const r: Pose['r'] = {}; for (const [b, a] of Object.entries(pose.r)) r[(b.endsWith('L') && b.length > 3 ? b.slice(0, -1) + 'R' : b.endsWith('R') ? b.slice(0, -1) + 'L' : b) as keyof Pose['r']] = -a!; setPose(l.id, { r, hx: -pose.hx, hy: pose.hy }) }
+  const mirror = () => { const r: Pose['r'] = {}; for (const [b, a] of Object.entries(pose.r)) r[(b.endsWith('L') && b.length > 3 ? b.slice(0, -1) + 'R' : b.endsWith('R') ? b.slice(0, -1) + 'L' : b) as keyof Pose['r']] = -a!; const s: Pose['s'] = {}; for (const [b, a] of Object.entries(pose.s ?? {})) s[(b.endsWith('L') ? b.slice(0, -1) + 'R' : b.slice(0, -1) + 'L') as keyof Pose['r']] = a; setPose(l.id, { r, hx: -pose.hx, hy: pose.hy, ...(pose.s ? { s } : {}), ...(pose.over ? { over: pose.over.map((x) => (x === 'L' ? 'R' : 'L')) } : {}) }) }
   return (
     <>
       <LayerHead id={l.id} name={l.name} />

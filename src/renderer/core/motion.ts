@@ -1,60 +1,13 @@
-import type { ActorLayer, Bone, Character, Ease, ID, PoseKey, Pt, TransformKey, ViewName, ViewRig } from '../../shared/types'
-import { evalPose, evalTransform, evalView, resolveView, type Pose, type Transform } from './eval'
-import { dist, lerp, wrap } from './math'
-import { solveLimb } from './rig'
-import { edit, findLayer, get, goto, putKey, scene, toast } from './state'
-
-// Gerakan siap pakai. Kaki dihitung dari sendi tokohnya sendiri, jadi telapak menapak untuk tokoh apa pun.
-export type Dir = 'kanan' | 'kiri' | 'mendekat' | 'menjauh' | 'tempat'
-export const DIRS: [Dir, string][] = [['kanan', 'Ke kanan'], ['kiri', 'Ke kiri'], ['mendekat', 'Mendekat'], ['menjauh', 'Menjauh'], ['tempat', 'Di tempat']]
-export interface MKey { t: number; pose: Pose; ease?: Ease } // t dalam detik sejak gerakan mulai
-export interface MMove { t: number; dx: number; dy: number; k: number; rot: number; ease?: Ease } // dx, dy dalam satuan tokoh; dx positif = maju
-export interface Made { keys: MKey[]; move?: MMove[] }
-interface Ctx { rig: ViewRig; view: ViewName; side: boolean; base: Pose; seed: number; fps: number }
-export interface Motion {
-  id: string; label: string; group: 'Pindah' | 'Badan' | 'Tangan' | 'Kepala' | 'Reaksi' | 'Buatan sendiri'
-  dur: number; loop?: boolean // loop: diulang sepanjang waktu yang dipilih
-  walk?: boolean; at?: number // at: titik waktu (0..1) untuk gambar kecil
-  make(c: Ctx, dur: number): Made
-}
-
-type S = 'L' | 'R'
-type R = Pose['r']
-const B = (n: string, s: S) => (n + s) as Bone
-const out = (s: S) => (s === 'R' ? 1 : -1)
-/** raise 0 = menggantung, 90 = mendatar, 180 = ke atas. bend = tekukan siku ke atas. Dari depan ke luar badan, dari samping ke arah hadap. */
-const arm = (c: Ctx, s: S, raise: number, bend: number, hand = 0): R => { const k = c.side ? -1 : out(s); return { [B('arm', s)]: k * raise, [B('fore', s)]: k * bend, [B('hand', s)]: k * hand } }
-const limb = (c: Ctx, b1: Bone, b2: Bone) => { const J = c.rig.joints, s = b1.slice(-1) as S; const [a, b, d] = b1.startsWith('leg') ? [J[`hip${s}`], J[`knee${s}`], J[`ankle${s}`]] : [J[`shoulder${s}`], J[`elbow${s}`], J[`wrist${s}`]]; void b2; return { l1: dist(a, b), l2: dist(b, d) } }
-/** Tangan yang sudah terangkat (memegang senter, menunjuk) dibiarkan saat tokoh berjalan atau duduk. */
-const keepArms = (c: Ctx, r: R): R => {
-  const o = { ...r }
-  for (const s of ['L', 'R'] as const) if (Math.abs(c.base.r[B('arm', s)] ?? 0) + Math.abs(c.base.r[B('fore', s)] ?? 0) * 0.5 > 38) for (const n of ['arm', 'fore', 'hand']) { const b = B(n, s), v = c.base.r[b]; if (v === undefined) delete o[b]; else o[b] = v }
-  return o
-}
-type Foot = [dx: number, dy: number, ang?: number]
-/** Pose utuh dengan telapak kaki di posisi yang diminta (selisih dari posisi berdiri). */
-function stand(c: Ctx, r: R, hx = 0, hy = 0, feet: Partial<Record<S, Foot>> = {}): Pose {
-  let p: Pose = { r: { ...r }, hx, hy }
-  if (!hx && !hy && !feet.L && !feet.R) return p
-  for (const s of ['L', 'R'] as const) {
-    const leg = B('leg', s), shin = B('shin', s), a = c.rig.joints[`ankle${s}`], [dx, dy, ang = 0] = feet[s] ?? [0, 0]
-    p.r[shin] = (c.side ? 1 : s === 'L' ? 1 : -1) * 25 // lutut selalu menekuk ke arah yang wajar
-    p = solveLimb(c.rig, c.view, p, leg, shin, { x: a.x + dx, y: a.y + dy })
-    p.r[B('foot', s)] = +wrap(-(p.r[leg] ?? 0) - (p.r[shin] ?? 0) + ang).toFixed(2)
-  }
-  return p
-}
-/** Bagian atas badan saja; kaki dan pinggul mengikuti pose sekarang, jadi bisa dipakai sambil duduk. */
-const upper = (c: Ctx, r: R): Pose => ({ ...c.base, r: { ...c.base.r, ...r } })
-/** Pergelangan tangan sampai ke titik di dekat kepala. */
-function reach(c: Ctx, p: Pose, s: S, at: Pt, hand = 0): Pose {
-  const k = c.side ? -1 : out(s), q = solveLimb(c.rig, c.view, { ...p, r: { ...p.r, [B('arm', s)]: k * 30, [B('fore', s)]: k * 110 } }, B('arm', s), B('fore', s), at)
-  return { ...q, r: { ...q.r, [B('hand', s)]: k * hand } }
-}
-/** Titik di sekitar wajah. x dihitung dari tengah mulut: keluar untuk sudut depan, ke arah hadap untuk samping. */
-const near = (c: Ctx, s: S, x: number, y: number): Pt => { const f = c.rig.face, u = f.mouthSize / 50, scr = Math.sign(c.rig.joints[`shoulder${s}`].x - c.rig.joints.neck.x) || out(s) * -1; return { x: (c.view === 'back' ? c.rig.joints.neck.x : f.mouth.x) + (c.side ? x * 0.6 : x * scr) * u, y: (c.view === 'back' ? c.rig.joints.neck.y - 30 : f.mouth.y) + c.base.hy + y * u } }
-const legLen = (c: Ctx) => { const { l1, l2 } = limb(c, 'legR', 'shinR'); return { l1, l2, L: l1 + l2 } }
-const rnd = (seed: number, i: number) => { let x = Math.imul(seed ^ (i * 374761393), 1274126177); x ^= x >>> 15; x = Math.imul(x, 2246822519); x ^= x >>> 13; return (x >>> 0) / 4294967296 }
+import type { ActorLayer, Asset, Bone, Character, Ease, EmotionKey, Follow, ID, ImageLayer, PoseKey, Project, Scene, TransformKey, ViewKey, ViewName, ViewRig } from '../../shared/types'
+import { uid } from '../../shared/types'
+import { bersila, kursi, MORE, SPEED } from './activities'
+import { imageMat, rider } from './attach'
+import { evalCamera, evalPose, evalTransform, evalView, keyIndex, resolveView, type Pose, type Transform } from './eval'
+import { apply, lerp, matScale, rotate, wrap } from './math'
+import { arm, B, hold, keepArms, legLen, near, oneShot, onKnee, reach, rnd, settle, stand, unit, upper, type Ctx, type Dir, type Foot, type Made, type MFace, type MKey, type MMove, type Motion, type R, type S } from './motionkit'
+import { place, RIDE, stockAsset } from './props'
+import { edit, fail, findLayer, get, goto, putKey, scene, toast } from './state'
+export { DIRS, GROUPS, type Dir, type Group, type Motion } from './motionkit'
 
 interface Gait { T: number; stride: number; lift: number; lean: number; swing: number; elbow: number; crouch: number; head?: number }
 function walk(c: Ctx, len: number, g: Gait): Made {
@@ -81,27 +34,20 @@ function walk(c: Ctx, len: number, g: Gait): Made {
 /** Langkah per detik untuk jalan mendekat/menjauh, dipakai menghitung perubahan ukuran. */
 const DEPTH: Record<string, number> = { jalan: 0.16, mengendap: 0.07, lari: 0.38 }
 
-const oneShot = (c: Ctx, keys: [number, Pose, Ease?][], end: number): Made => ({ keys: [...keys.map(([t, pose, ease]) => ({ t, pose, ease })), { t: end, pose: c.base }] })
-const hold = (t: number, pose: Pose): Made => ({ keys: [{ t, pose }] })
 
 export const MOTIONS: Motion[] = [
   { id: 'jalan', label: 'Jalan', group: 'Pindah', dur: 3, loop: true, walk: true, at: 0.165, make: (c, d) => walk(c, d, { T: 1.05, stride: 0.23, lift: 34, lean: 3, swing: 22, elbow: 14, crouch: 4 }) },
   { id: 'mengendap', label: 'Mengendap', group: 'Pindah', dur: 4, loop: true, walk: true, at: 0.2, make: (c, d) => walk(c, d, { T: 1.9, stride: 0.2, lift: 62, lean: 15, swing: 9, elbow: 62, crouch: 34 }) },
   { id: 'lari', label: 'Lari', group: 'Pindah', dur: 2, loop: true, walk: true, at: 0.16, make: (c, d) => walk(c, d, { T: 0.64, stride: 0.36, lift: 105, lean: 13, swing: 44, elbow: 82, crouch: 12 }) },
 
-  { id: 'berdiri', label: 'Berdiri biasa', group: 'Badan', dur: 0.6, at: 1, make: () => ({ keys: [{ t: 0.6, pose: { r: {}, hx: 0, hy: 0 } }], move: [{ t: 0, dx: 0, dy: 0, k: 1, rot: 0 }, { t: 0.6, dx: 0, dy: 0, k: 1, rot: NaN }] }) },
-  { id: 'duduk', label: 'Duduk di kursi', group: 'Badan', dur: 0.8, at: 1, make: (c) => {
-    const { l1 } = legLen(c), q = c.view === 'quarter' ? 0.72 : 0.95, arms = keepArms(c, c.side ? { ...arm(c, 'R', 24, 42), ...arm(c, 'L', 20, 48) } : { ...arm(c, 'R', 14, -34), ...arm(c, 'L', 14, -34) })
-    if (c.side) { const hy = l1 * 0.93, f: Foot = [l1 * q, 0]; return { keys: [{ t: 0.4, pose: stand(c, { ...arms, torso: 20, head: -8 }, -l1 * 0.12, hy * 0.5, { L: [l1 * q * 0.75, 0], R: [l1 * q * 0.75, 0] }) }, { t: 0.8, pose: stand(c, { ...arms, torso: -2 }, 0, hy, { L: f, R: f }) }] } }
-    const o = (s: S) => Math.sign(c.rig.joints[`ankle${s}`].x) * l1 * 0.36
-    return hold(0.8, stand(c, arms, 0, l1 * 0.56, { L: [o('L'), 0], R: [o('R'), 0] }))
+  { id: 'berdiri', label: 'Berdiri biasa', group: 'Badan', also: ['Duduk', 'Tidur', 'Kendaraan'], dur: 0.6, at: 1, posture: true, make: (c) => {
+    const L = legLen(c).L, up: Pose = { r: {}, hx: 0, hy: 0 }, lying = Math.abs(c.base.r.hip ?? 0) > 30, low = c.base.hy > L * 0.3, t = c.snap ? 0 : lying ? 1.5 : low ? 0.85 : 0.6 // dari duduk atau tidur: badan condong dulu, baru bangkit
+    const rise = stand(c, { torso: c.side ? 30 : 0, head: c.side ? -14 : 0, ...arm(c, 'R', 26, 40), ...arm(c, 'L', 22, 44) }, c.side ? -L * 0.1 : 0, L * (lying ? 0.45 : 0.3))
+    return { keys: [...(!c.snap && (lying || low) ? [{ t: t - 0.45, pose: rise }] : []), { t, pose: up }], face: [{ t: Math.min(0.2, t), eyes: null }] }
   } },
-  { id: 'bersila', label: 'Duduk bersila', group: 'Badan', dur: 0.9, at: 1, make: (c) => {
-    const J = c.rig.joints, hy = -J.hipR.y - 70, r: R = keepArms(c, c.side ? { ...arm(c, 'R', 26, 34), ...arm(c, 'L', 22, 38) } : { ...arm(c, 'R', 24, -20), ...arm(c, 'L', 24, -20) })
-    for (const s of ['L', 'R'] as const) { const k = c.side ? -1 : out(s); r[B('leg', s)] = k * (s === 'R' ? 80 : 76); r[B('shin', s)] = -k * (s === 'R' ? 158 : 150); r[B('foot', s)] = k * 30 }
-    return { keys: [{ t: 0.45, pose: stand(c, { torso: c.side ? 18 : 0 }, 0, hy * 0.45) }, { t: 0.9, pose: { r, hx: 0, hy } }] }
-  } },
-  { id: 'jongkok', label: 'Jongkok', group: 'Badan', dur: 0.6, at: 1, make: (c) => { const { L } = legLen(c); return hold(0.6, stand(c, keepArms(c, { ...(c.side ? { ...arm(c, 'R', 34, 62), ...arm(c, 'L', 30, 68) } : { ...arm(c, 'R', 26, -30), ...arm(c, 'L', 26, -30) }), torso: c.side ? 24 : 0, head: c.side ? -14 : 0 }), c.side ? -L * 0.14 : 0, L * 0.46)) } },
+  { id: 'duduk', label: 'Duduk di kursi', group: 'Duduk', dur: 0.7, at: 1, posture: true, prop: 'kursi', make: (c) => ({ keys: settle(c, 0.5, kursi(c)) }) },
+  { id: 'bersila', label: 'Duduk bersila', group: 'Duduk', dur: 0.7, at: 1, posture: true, make: (c) => ({ keys: settle(c, 0.6, bersila(c)) }) },
+  { id: 'jongkok', label: 'Jongkok', group: 'Duduk', dur: 0.6, at: 1, posture: true, make: (c) => { const { L } = legLen(c), p = stand(c, { torso: c.side ? 24 : 0, head: c.side ? -14 : 0 }, c.side ? -L * 0.14 : 0, L * 0.46); return hold(0.6, onKnee(c, onKnee(c, p, 'L', c.side ? 18 : -20), 'R', c.side ? 26 : -20)) } },
   { id: 'mengintip', label: 'Mengintip', group: 'Badan', dur: 0.9, at: 1, make: (c) => hold(0.9, stand(c, keepArms(c, { torso: c.side ? 24 : 15, head: c.side ? -16 : 7, ...(c.side ? { ...arm(c, 'R', 26, 64), ...arm(c, 'L', 18, 70) } : { ...arm(c, 'R', 12, 6), ...arm(c, 'L', 10, 4) }) }), c.side ? 6 : 22, c.side ? 16 : 6)) },
 
   { id: 'bicara', label: 'Bicara', group: 'Tangan', dur: 4, loop: true, at: 0.11, make: (c, d) => {
@@ -156,6 +102,7 @@ export const MOTIONS: Motion[] = [
     const n = Math.max(2, 2 * Math.round(d / 2.4)), h = d / n, r = keepArms(c, { ...arm(c, 'R', 12, 10), ...arm(c, 'L', 12, 10) }), toe: R = c.side ? { footL: 34, footR: 40, shinL: 14, shinR: 20 } : { footL: 8, footR: -8 }
     return { keys: Array.from({ length: n }, (_, i) => ({ t: (i + 1) * h, pose: { ...upper(c, { ...r, ...toe, head: (i % 2 ? -3 : 3) }), hx: 0, hy: 0 } })), move: Array.from({ length: n + 1 }, (_, i) => ({ t: i * h, dx: 0, dy: i === 0 ? 0 : i % 2 ? -74 : -44, k: 1, rot: 0 })) }
   } },
+  ...MORE,
 ]
 
 // ---------- Gerakan buatan sendiri ----------
@@ -172,36 +119,64 @@ export function capture(l: ActorLayer, a: number, b: number, fps: number, label:
 }
 
 const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0 }
-export const context = (rig: ViewRig, view: ViewName, base: Pose, seed = 7, fps = 24): Ctx => ({ rig, view, side: view === 'side' || view === 'quarter', base, seed, fps })
+export const context = (rig: ViewRig, view: ViewName, base: Pose, seed = 7, fps = 24): Ctx => { const c: Ctx = { rig, view, side: view === 'side' || view === 'quarter', base, seed, fps, prop: false, snap: false, brake: true, ride: 1 }; c.ride = unit(c); return c }
+/** prop: pasang bendanya juga. snap: langsung di posisi itu. ride: besar motor di panggung, untuk yang dibonceng. brake: berhenti pelan di akhir. */
+export interface BakeOpt { prop?: boolean; snap?: boolean; ride?: number; brake?: boolean }
+const fitting = (c: Character, m: Motion, now: ViewName | undefined): ViewName | undefined => (!m.views || (now && m.views.includes(now)) ? undefined : m.views.find((x) => c.views[x]))
 
 /** Pasang gerakan ke jalur tokoh mulai frame a. Mengembalikan frame terakhirnya. */
-export function bake(c: Character, l: ActorLayer, m: Motion, a: number, dur: number, dir: Dir, p: { fps: number; height: number }): number {
-  const T = l.tracks, tf0 = evalTransform(T.transform, a), base = structuredClone(evalPose(T.pose, a)); let v = evalView(T.view, a)
+export function bake(c: Character, l: ActorLayer, m: Motion, a: number, dur: number, dir: Dir, p: { fps: number; height: number }, o: BakeOpt = {}): number { return bakeFull(c, l, m, a, dur, dir, p, o).end }
+interface Baked { end: number; ctx?: Ctx; tilt?: [number, number][] }
+function bakeFull(c: Character, l: ActorLayer, m: Motion, a: number, dur: number, dir: Dir, p: { fps: number; height: number }, o: BakeOpt = {}): Baked {
+  if (m.views && (dir === 'mendekat' || dir === 'menjauh')) dir = 'tempat'
+  const T = l.tracks; let tf0 = evalTransform(T.transform, a), base = structuredClone(evalPose(T.pose, a)), v = evalView(T.view, a)
+  const fallen = m.posture && Math.abs(tf0.rot) > 60 ? resolveView(c, v.view) : null
+  if (fallen) { // tergeletak karena "Jatuh": putarannya dipindah ke badan, jadi bisa bangkit atau berbaring dengan wajar
+    const turn = tf0.rot * (v.flip ? -1 : 1), sg = fallen.name === 'back' ? -1 : 1, hip = fallen.rig.joints.hip, q = apply(rotate(turn), { x: hip.x + base.hx * sg, y: hip.y + base.hy })
+    base = { ...base, r: { ...base.r, hip: +wrap((base.r.hip ?? 0) + turn * sg).toFixed(2) }, hx: +((q.x - hip.x) * sg).toFixed(1), hy: +(q.y - hip.y - 46).toFixed(1) }
+    if (a > 0) putKey(T.transform, { f: a - 1, ...evalTransform(T.transform, a - 1), ease: 'hold' }); tf0 = { ...tf0, y: tf0.y + 46 * tf0.scale, rot: 0 }; T.transform = T.transform.filter((k) => k.f < a || Math.abs(k.rot) < 60); putKey(T.transform, { f: a, ...tf0 })
+  }
   if (m.walk && dir !== 'tempat') {
     const now = resolveView(c, v.view)?.name, side = dir === 'kanan' || dir === 'kiri'
     const want: ViewName = side ? (now === 'quarter' || now === 'side' ? now : c.views.side ? 'side' : 'quarter') : dir === 'mendekat' ? (now === 'quarter' ? 'quarter' : 'front') : 'back'
-    v = { view: want, flip: side ? dir === 'kiri' : v.flip }
+    v = { view: fitting(c, m, want) ?? want, flip: side ? dir === 'kiri' : v.flip }
   }
-  const rv = resolveView(c, v.view); if (!rv) return a
+  const turned = fitting(c, m, resolveView(c, v.view)?.name); if (turned) v = { ...v, view: turned }
+  const lying = base.r.hip ?? 0, over = m.group === 'Tidur' && m.prop === 'kasur' && Math.abs(lying) > 30 && lying * (m.head ?? -1) < 0; if (over) v = { ...v, flip: !v.flip } // tengkurap ke telentang: berguling di tempat, kepalanya tetap di sisi yang sama
+  const rv = resolveView(c, v.view); if (!rv) return { end: a }
   const depth = m.walk && (dir === 'mendekat' || dir === 'menjauh'), ctx = context(rv.rig, rv.name, base, hash(l.id) ^ a, p.fps)
   if (depth) ctx.side = false
-  const made = m.make(ctx, dur), F = (t: number) => a + Math.round(t * p.fps), end = Math.max(a + 1, F(Math.max(made.keys.at(-1)!.t, made.move?.at(-1)?.t ?? 0)))
-  if (m.walk && dir !== 'tempat') { T.view = T.view.filter((k) => k.f < a || k.f > end); putKey(T.view, { f: a, ...v }) }
+  ctx.prop = !!o.prop; ctx.snap = (!!o.snap && !!m.posture) || over; ctx.brake = o.brake ?? true; if (o.ride) ctx.ride = o.ride / tf0.scale
+  const made = m.make(ctx, dur); if (over) made.keys = [{ t: 0, pose: { ...made.keys[0].pose, hy: made.keys[0].pose.hy - 26 * unit(ctx) } }, { t: 0.32, pose: made.keys[0].pose }]
+  const F = (t: number) => a + Math.round(t * p.fps), end = Math.max(a + 1, F(Math.max(made.keys.at(-1)!.t, made.move?.at(-1)?.t ?? 0)))
+  if ((m.walk && dir !== 'tempat') || turned || over) { T.view = T.view.filter((k) => k.f < a || k.f > end); putKey(T.view, { f: a, ...v }) }
+  if (made.face) wear(T.emotion, made.face, a, F)
   const pose: PoseKey[] = [{ f: a, ...base, ease: m.walk ? 'linear' : undefined }]
-  for (const k of made.keys) { const f = F(k.t); if (f > a) putKey(pose, { f, ...structuredClone(k.pose), ease: k.ease }); else if (k.t === 0) pose[0].ease = k.ease }
-  T.pose = [...T.pose.filter((k) => k.f < a), ...pose, ...T.pose.filter((k) => k.f > end)]
+  for (const k of made.keys) { const f = F(k.t); if (f > a || ctx.snap) putKey(pose, { f, s: undefined, over: undefined, ...structuredClone(k.pose), ease: k.ease }); else if (k.t === 0) pose[0].ease = k.ease }
+  const before = T.pose.filter((k) => k.f < a); if (ctx.snap && before.length && a > 0) putKey(before, { ...evalPose(T.pose, a - 1), f: a - 1, ease: 'hold' })
+  T.pose = [...before, ...pose, ...T.pose.filter((k) => k.f > end)]
   const mv = made.move
   if (mv && !(m.walk && dir === 'tempat')) {
     const sg = v.flip ? -1 : 1, tr: TransformKey[] = []
     for (const k of mv) {
-      let t: Transform = { ...tf0, x: tf0.x + k.dx * tf0.scale * sg, y: tf0.y + k.dy * tf0.scale, scale: +(tf0.scale * k.k).toFixed(4), rot: Number.isNaN(k.rot) ? 0 : tf0.rot + k.rot * sg }
-      if (Number.isNaN(k.rot) && Math.abs(tf0.rot) > 60) t.y = tf0.y + 46 * tf0.scale // bangun dari posisi terbaring
+      let t: Transform = { ...tf0, x: tf0.x + k.dx * tf0.scale * sg, y: tf0.y + k.dy * tf0.scale, scale: +(tf0.scale * k.k).toFixed(4), rot: tf0.rot + k.rot * sg }
       if (depth) { const s = Math.exp(DEPTH[m.id] * k.t * (dir === 'mendekat' ? 1 : -1)), hz = Math.min(-p.height * 0.06, tf0.y - 40); t = { ...tf0, scale: +(tf0.scale * s).toFixed(4), y: hz + (tf0.y - hz) * s } }
       putKey(tr, { f: F(k.t), ...t, x: +t.x.toFixed(1), y: +t.y.toFixed(1), ease: k.ease })
     }
-    if (m.id !== 'berdiri' || Math.abs(tf0.rot) > 0.5) T.transform = [...T.transform.filter((k) => k.f < a), ...tr, ...T.transform.filter((k) => k.f > end)]
+    T.transform = [...T.transform.filter((k) => k.f < a), ...tr, ...T.transform.filter((k) => k.f > end)]
   }
-  return end
+  return { end, ctx, tilt: made.tilt }
+}
+/** Mata terpejam atau mulut menganga selama gerakan. Emosinya sendiri tidak diganti. */
+function wear(t: EmotionKey[], face: MFace[], a: number, F: (t: number) => number) {
+  const at = (f: number) => t[Math.max(0, keyIndex(t, f))], was = at(a); if (!was) return
+  const own = { eyes: was.eyes === 'tutup' || was.eyes === 'setengah' ? undefined : was.eyes, mouth: was.mouth }
+  for (const x of face) {
+    const f = F(x.t), cur = at(f), next = { eyes: x.eyes === undefined ? cur.eyes : x.eyes ?? own.eyes, mouth: x.mouth === undefined ? cur.mouth : x.mouth ?? own.mouth }; if (cur.eyes === next.eyes && cur.mouth === next.mouth) continue
+    if (f - 4 > cur.f) putKey(t, { ...cur, f: f - 4, ease: undefined })
+    putKey(t, { ...cur, ...next, f })
+    for (const k of t) if (k.f > f && k.eyes === cur.eyes && k.mouth === cur.mouth) Object.assign(k, next); else if (k.f > f) break // ganti emosi sesudahnya tetap dengan mata ini
+  }
 }
 /** Angkat lengan yang memegang senter dari frame a sampai sebelum b. Kaki, badan, dan lengan lain tetap seperti semula, jadi bisa sambil jalan. */
 export function raiseArm(c: Character, l: ActorLayer, s: 'L' | 'R', a: number, b: number, last: number) {
@@ -224,14 +199,62 @@ export function span(m: Motion, seconds: number): [number, number] {
   if (!m.loop) return [a, m.dur]
   return [a, Math.max(0.25, (range ? range[1] - 1 - a : Math.min(Math.round(seconds * fps), s.length - 1 - a)) / fps)]
 }
-export function applyMotion(id: ID, m: Motion, dir: Dir, seconds: number) {
-  const p = get().project!, l = findLayer(scene(), id) as ActorLayer, c = p.characters.find((x) => x.id === l.characterId)
+/** Motor yang sedang dinaiki tokoh lain, untuk yang mau dibonceng. */
+export const rides = (p: Project, s: Scene, not?: ID) => s.layers.filter((l): l is ImageLayer & { follow: Follow } => l.type === 'image' && !!l.follow && !l.follow.hand && l.follow.who !== not && (l.prop ?? p.assets.find((a) => a.id === l.assetId)?.stock) === 'motor' && !!rider(s, l.follow.who))
+/** Yang dibonceng mengikuti jalur penyetir, digeser ke jok belakang. */
+function pillion(l: ActorLayer, lead: ActorLayer, k: number, a: number, end: number, join: number) {
+  const T = l.tracks, src = lead.tracks.transform, me = evalTransform(T.transform, a), at = (f: number): TransformKey => { const r = evalTransform(src, f), side = evalView(lead.tracks.view, f).flip ? -1 : 1; return { ...me, f, x: +(r.x + side * RIDE.back.x * k * r.scale).toFixed(1), y: r.y, rot: r.rot, ease: src.findLast((q) => q.f <= f)?.ease } }
+  const keys = [...new Set([join, ...src.map((q) => q.f).filter((f) => f > join && f < end), end])].map(at)
+  T.transform = [...T.transform.filter((q) => q.f < a), ...(join > a ? [{ ...me, f: a }] : []), ...keys, ...T.transform.filter((q) => q.f > end)]
+}
+/** Pasang benda di bawah atau di tangan tokoh. Benda yang sudah ada di situ dipakai lagi. */
+function furnish(p: Project, s: Scene, l: ActorLayer, m: Motion, a: number, b: Baked, dir: Dir, stock: Asset[], mine?: ImageLayer) {
+  const c = b.ctx!, last = s.length - 1, kind = m.prop!, q = place(kind, c.view, unit(c), m.head, m.hand), asset = stock[0], who = l.characterId, moves = kind === 'motor' || !!q.hand, end = Math.min(b.end, last)
+  const chars = (id: ID) => p.characters.find((x) => x.id === id), idx = () => s.layers.indexOf(l), roll = kind === 'motor' && dir === 'tempat' ? Math.round((SPEED / RIDE.wheel) * (180 / Math.PI)) : undefined
+  for (const x of stock) if (!p.assets.some((y) => y.id === x.id)) p.assets.push(x)
+  const t0: TransformKey = mine ? { ...mine.tracks.transform[0], f: 0, opacity: 1, ease: undefined } : { f: 0, x: q.x, y: q.y, scale: q.scale, rot: 0, opacity: 1 }, kindOf = (x: ImageLayer) => (x.prop ?? p.assets.find((y) => y.id === x.assetId)?.stock)?.split('-')[0]
+  const made: ImageLayer = { id: uid(), type: 'image', name: asset.name, assetId: asset.id, prop: q.art, tracks: { transform: [t0] }, follow: { who, ...(q.hand ? { hand: q.hand } : {}), from: a, to: moves ? end : a, ...(roll ? { roll } : {}) }, ...((mine ? mine.flip : q.flip) ? { flip: true } : {}) }
+  const old = s.layers.filter((x): x is ImageLayer => x.type === 'image' && !x.hidden && kindOf(x) === kind)
+  if (kind === 'motor') { // motor yang sama dinaiki lagi, atau disambung jalannya
+    const same = old.find((x) => x.follow?.who === who && x.follow.from <= a && (x.follow.to ?? last) >= a - 2 && x.follow.roll === roll); if (same) { same.follow!.to = end; return }
+  } else if (q.hand) {
+    const same = old.find((x) => x.follow?.who === who && x.follow.hand === q.hand && x.follow.from <= a && (x.follow.to ?? last) >= a - 2); if (same) { same.follow!.to = end; const t = same.tracks.transform.filter((k) => k.f <= a); same.tracks.transform = [...t, ...tipping(t0, b, a, c, p.fps), ...gone(t0, end, last)]; return }
+  } else {
+    const w = imageMat(chars, { ...s, layers: [...s.layers, made] }, made, a, p.fps), here = old.find((x) => { const o = imageMat(chars, s, x, a, p.fps); return Math.hypot(o[4] - w[4], o[5] - w[5]) < 90 * matScale(w) }); if (here) return
+  }
+  if (q.hand) made.tracks.transform = [...(a > 0 ? [{ ...t0, opacity: 0, ease: 'hold' as const }] : []), { ...t0, f: a }, ...tipping(t0, b, a, c, p.fps), ...gone(t0, end, last)]
+  s.layers.splice(idx() + (q.front ? 1 : 0), 0, made)
+}
+const gone = (t: TransformKey, end: number, last: number): TransformKey[] => (end < last ? [{ ...t, f: end, ease: 'hold' }, { ...t, f: end + 1, opacity: 0, ease: 'hold' }] : [])
+const tipping = (t: TransformKey, b: Baked, a: number, c: Ctx, fps: number): TransformKey[] => (b.tilt ?? []).flatMap(([x, y]) => { const rot = t.rot + (c.side ? -34 : c.view === 'back' ? -30 : 30), F = (v: number) => a + Math.round(v * fps); return [{ ...t, f: F(x - 0.12) }, { ...t, f: F(x + 0.2), rot }, { ...t, f: F(y), rot }, { ...t, f: F(y + 0.3) }] })
+
+/** gear: pasang bendanya juga (motor, kursi, gelas). snap: mulai langsung di posisi itu. */
+export async function applyMotion(id: ID, m: Motion, dir: Dir, seconds: number, o: { gear?: boolean; snap?: boolean } = {}) {
+  const p = get().project!, home = get().dir, was = scene().id, l = findLayer(scene(), id) as ActorLayer, c = p.characters.find((x) => x.id === l.characterId), gear = o.gear ?? true
   if (!c || !resolveView(c, 'front')) return toast('Tokoh ini belum punya gambar wayang.')
   const last = scene().length - 1, [a, dur] = span(m, seconds); let end = a
   if (a >= last) return toast('Playhead sudah di akhir adegan. Mundurkan dulu, atau panjangkan adegannya.')
-  edit((q, s) => { end = bake(c, findLayer(s, id) as ActorLayer, m, a, dur, dir, q) })
+  if (m.id === 'dibonceng' && !rides(p, scene(), c.id).length) return toast('Pasang dulu "Naik motor" ke tokoh yang menyetir, baru yang ini dibonceng.')
+  const want = gear && m.prop ? place(m.prop, fitting(c, m, resolveView(c, evalView(l.tracks.view, a).view)?.name) ?? resolveView(c, evalView(l.tracks.view, a).view)!.name, 1).art : null
+  // gambar bawaan yang sudah diganti gambar sendiri dipakai lagi, juga di adegan lain
+  const mine = want ? p.scenes.flatMap((s) => s.layers).findLast((x): x is ImageLayer => x.type === 'image' && x.prop === want && !!x.follow && p.assets.some((y) => y.id === x.assetId && y.stock !== want)) : undefined
+  let stock: Asset[] = []; if (want) try { stock = mine ? p.assets.filter((x) => x.id === mine.assetId) : await stockAsset(want, p.assets) } catch (e) { return fail(e) }
+  if (get().dir !== home || scene().id !== was || !findLayer(scene(), id)) return
+  edit((q, s) => {
+    const n = findLayer(s, id) as ActorLayer, bike = m.id === 'dibonceng' ? rides(q, s, c.id).toSorted((x, y) => Number(y.follow.from <= a) - Number(x.follow.from <= a))[0] : undefined
+    if (bike) {
+      const lead = rider(s, bike.follow.who)!, k = evalTransform(bike.tracks.transform, a).scale, f = evalTransform(lead.tracks.transform, a), now = evalPose(n.tracks.pose, a), on = !!o.snap || now.hy > 60, stop = Math.min(last, a + Math.round(dur * q.fps))
+      const face = evalView(lead.tracks.view, a).flip; if (evalView(n.tracks.view, a).flip !== face) putKey(n.tracks.view, { ...evalView(n.tracks.view, a), f: a, flip: face })
+      end = bake(c, n, m, a, (stop - a) / q.fps, 'tempat', q, { ride: k * f.scale, snap: o.snap }); pillion(n, lead, k, a, end, on ? a : Math.min(end, a + Math.round(0.62 * q.fps)))
+      const from = s.layers.indexOf(n), to = s.layers.indexOf(lead); if (from > to) { s.layers.splice(from, 1); s.layers.splice(to, 0, n) } // duduk di belakang penyetir
+      return
+    }
+    const b = bakeFull(c, n, m, a, dur, dir, q, { prop: gear, snap: o.snap, brake: a + Math.round(dur * q.fps) < last }); end = b.end
+    if (stock.length && b.ctx) furnish(q, s, n, m, a, b, dir, stock, mine)
+  })
   if (!get().range) goto(Math.min(end, last))
-  toast(end > last ? `${m.label} terpotong akhir adegan. Panjangkan adegan ${((end - last) / p.fps).toFixed(1)} detik supaya selesai.` : `${m.label} dipasang di frame ${a} sampai ${end}.`)
+  const z = Math.min(end, last), cam = evalCamera(scene().camera, z), x = evalTransform((findLayer(scene(), id) as ActorLayer).tracks.transform, z).x, gone = m.walk && dir !== 'tempat' && Math.abs(x - cam.x) > get().project!.width / 2 / cam.zoom
+  toast(end > last ? `${m.label} terpotong akhir adegan. Panjangkan adegan ${((end - last) / p.fps).toFixed(1)} detik supaya selesai.` : `${m.label} dipasang di frame ${a} sampai ${end}.${gone ? ' Di ujungnya tokoh sudah di luar layar: mulai dari sisi seberang, persingkat lamanya, atau pilih arah Di tempat.' : ''}`)
 }
 /** Pose khas sebuah gerakan untuk gambar kecil di panel. */
 export function poster(m: Motion, rig: ViewRig, view: ViewName): { pose: Pose; rot: number } {

@@ -3,8 +3,10 @@ import type { ActorLayer, Fx, FxKind, ViewName, ViewRig } from '../../shared/typ
 import { FX, FX_KINDS, PRESETS } from '../core/fx'
 import { evalView, resolveView } from '../core/eval'
 import { apply, type Mat } from '../core/math'
-import { applyMotion, DIRS, forgetMotion, keepMotion, loadMotions, MOTIONS, poster, raiseArm, toMotion, type Dir, type Motion, type SavedMotion } from '../core/motion'
+import { applyMotion, DIRS, forgetMotion, GROUPS, keepMotion, loadMotions, MOTIONS, poster, raiseArm, toMotion, type Dir, type Group, type Motion, type SavedMotion } from '../core/motion'
+import { PROP_LABEL, type PropKind } from '../core/props'
 import { boneMatrices, pivotPos, tipPos } from '../core/rig'
+import { BONES } from '../../shared/types'
 import { busy } from '../core/library'
 import { scripted, subtitleAll } from '../core/subtitle'
 import { styleOf } from '../core/subs'
@@ -17,35 +19,49 @@ function MotionThumb({ m, rig, view, flip }: { m: Motion; rig: ViewRig; view: Vi
   const ref = useRef<HTMLCanvasElement>(null), w = 56, h = 62
   useEffect(() => {
     const d = devicePixelRatio, x = ref.current!.getContext('2d')!, { pose, rot } = poster(m, rig, view), bm = boneMatrices(rig, view, pose), J = Object.values(rig.joints), tall = -Math.min(...J.map((q) => q.y)), k = (h - 10) / (tall * 1.06), lying = Math.abs(rot) > 60
+    const X = m.prop === 'motor' ? [-300, 510] : BONES.flatMap((b) => [pivotPos(rig, bm, b).x, tipPos(rig, bm, b).x]), mid = lying || (Math.max(...X) - Math.min(...X)) * k < w * 0.62 ? 0 : (Math.max(...X) + Math.min(...X)) / 2
     x.canvas.width = w * d; x.canvas.height = h * d
-    const a = (rot * Math.PI) / 180, c = Math.cos(a) * k * (lying ? 0.9 : 1), s = Math.sin(a) * k * (lying ? 0.9 : 1), M: Mat = [c, s, -s, c, w / 2 + (lying ? tall * k * 0.45 : 0), h - (lying ? 14 : 5)]
+    const a = (rot * Math.PI) / 180, c = Math.cos(a) * k * (lying ? 0.9 : 1), s = Math.sin(a) * k * (lying ? 0.9 : 1), fit = lying ? 1 : Math.min(1, (w - 6) / ((Math.max(...X) - Math.min(...X) + 90) * k)), M: Mat = [c * fit, s * fit, -s * fit, c * fit, w / 2 + (lying ? tall * k * 0.45 : -mid * k * fit), h - (lying ? 14 : 5)]
     x.setTransform(d, 0, 0, d, 0, 0); if (flip) x.transform(-1, 0, 0, 1, w, 0)
     const P = (p: { x: number; y: number }) => apply(M, p), line = (color: string, lw: number, ...pts: { x: number; y: number }[]) => { x.strokeStyle = color; x.lineWidth = lw * k; x.beginPath(); pts.map(P).forEach((q, i) => (i ? x.lineTo(q.x, q.y) : x.moveTo(q.x, q.y))); x.stroke() }
     x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#4a5057'; x.lineWidth = 1; x.beginPath(); x.moveTo(4, h - 4.5); x.lineTo(w - 4, h - 4.5); x.stroke()
+    if (m.prop) sketch(m.prop, tall / 915, line, (p, r, color) => { const q = P(p); x.strokeStyle = color; x.lineWidth = 34 * k; x.beginPath(); x.arc(q.x, q.y, r * k * fit, 0, 7); x.stroke() }, view)
     const limb = (n: 'L' | 'R', color: string) => { line(color, 62, pivotPos(rig, bm, `leg${n}`), pivotPos(rig, bm, `shin${n}`), pivotPos(rig, bm, `foot${n}`), tipPos(rig, bm, `foot${n}`)); line(color, 48, pivotPos(rig, bm, `arm${n}`), pivotPos(rig, bm, `fore${n}`), tipPos(rig, bm, `hand${n}`)) }
     limb('L', '#8b9197'); line('#e9e7e2', 120, pivotPos(rig, bm, 'torso'), tipPos(rig, bm, 'torso'))
     const n = pivotPos(rig, bm, 'head'), t = tipPos(rig, bm, 'head'), q = P({ x: n.x + (t.x - n.x) * 0.55, y: n.y + (t.y - n.y) * 0.55 }); x.fillStyle = '#e9e7e2'; x.beginPath(); x.arc(q.x, q.y, 88 * k, 0, 7); x.fill(); limb('R', '#ecaa48')
+    if (m.hand) { const t = P(tipPos(rig, bm, `hand${m.hand}`)); x.fillStyle = '#7fb6cc'; x.beginPath(); x.arc(t.x, t.y, 4, 0, 7); x.fill() }
   }, [m, rig, view, flip])
   return <canvas ref={ref} style={{ width: w, height: h }} />
 }
-const GROUPS = ['Pindah', 'Badan', 'Tangan', 'Kepala', 'Reaksi', 'Buatan sendiri'] as const
-let lastGroup: Motion['group'] = 'Pindah', lastDir: Dir = 'kanan', lastSec = 3
+type Dot = { x: number; y: number }
+/** Garis besar bendanya di gambar kecil gerakan. */
+function sketch(kind: PropKind, u: number, line: (color: string, lw: number, ...p: Dot[]) => void, ring: (p: Dot, r: number, color: string) => void, view: ViewName) {
+  const q = (x: number, y: number) => ({ x: x * u, y: y * u }), c = '#6d7880', back = view === 'side' || view === 'quarter'
+  if (kind === 'motor') { ring(q(-196, -108), 90, c); ring(q(404, -108), 90, c); line(c, 60, q(-280, -350), q(40, -340), q(60, -160), q(290, -160), q(240, -520)); line(c, 30, q(240, -520), q(180, -515)) }
+  else if (kind === 'kursi') { line(c, 30, q(-90, -190), q(90, -190)); line(c, 22, q(-80, -190), q(-88, -6)); line(c, 22, q(80, -190), q(82, -6)); if (back) line(c, 24, q(-90, -190), q(-108, -440)); else { line(c, 22, q(-98, -190), q(-100, -440)); line(c, 22, q(98, -190), q(100, -440)) } }
+  else if (kind === 'bangku') { line(c, 34, q(back ? -300 : -240, -176), q(back ? 170 : 240, -176)); line(c, 22, q(back ? -260 : -190, -176), q(back ? -280 : -210, -6)); line(c, 22, q(back ? 120 : 190, -176), q(back ? 140 : 210, -6)) }
+  else if (kind === 'kasur') line(c, 40, q(-480, -6), q(480, -6))
+}
+let lastGroup: Group = 'Pindah', lastDir: Dir = 'kanan', lastSec = 3, lastGear = true, lastSnap = false
 export function MotionSection({ l }: { l: ActorLayer }) {
   const range = useApp((s) => s.range), frame = useApp((s) => (s.playing ? -1 : s.frame)), p = useApp((s) => s.project)!
-  const [group, setGroup] = useState(lastGroup), [dir, setDir] = useState(lastDir), [sec, setSec] = useState(lastSec), [saved, setSaved] = useState<SavedMotion[]>([]), [name, setName] = useState('')
+  const [group, setGroup] = useState(lastGroup), [dir, setDir] = useState(lastDir), [sec, setSec] = useState(lastSec), [gear, setGear] = useState(lastGear), [snap, setSnap] = useState(lastSnap), [saved, setSaved] = useState<SavedMotion[]>([]), [name, setName] = useState('')
   useEffect(() => { loadMotions().then(setSaved, () => {}) }, [])
   const c = charById(l.characterId), v = evalView(l.tracks.view, frame < 0 ? get().frame : frame), rv = c && resolveView(c, v.view), mine = useMemo(() => saved.map(toMotion), [saved])
   if (!rv) return null
-  const list = group === 'Buatan sendiri' ? mine : MOTIONS.filter((m) => m.group === group), loops = list.some((m) => m.loop)
-  const face: { view: ViewName; flip: boolean } = group !== 'Pindah' || dir === 'tempat' ? { view: rv.name, flip: v.flip } : dir === 'mendekat' ? { view: 'front', flip: false } : dir === 'menjauh' ? { view: 'back', flip: false } : { view: rv.name === 'quarter' ? 'quarter' : 'side', flip: dir === 'kiri' }
-  const shown = resolveView(c!, face.view)!
+  const list = group === 'Buatan sendiri' ? mine : MOTIONS.filter((m) => m.group === group || m.also?.includes(group)), loops = list.some((m) => m.loop), rides = group === 'Kendaraan', aims = group === 'Pindah' || rides, dirs = rides ? DIRS.filter(([k]) => k === 'kanan' || k === 'kiri' || k === 'tempat') : DIRS, way = dirs.some(([k]) => k === dir) ? dir : 'tempat'
+  const gears = [...new Set(list.flatMap((m) => (m.prop ? [PROP_LABEL[m.prop]] : [])))], deep = way === 'mendekat' || way === 'menjauh'
+  const face: { view: ViewName; flip: boolean } = !aims || way === 'tempat' ? { view: rv.name, flip: v.flip } : way === 'mendekat' ? { view: 'front', flip: false } : way === 'menjauh' ? { view: 'back', flip: false } : { view: rv.name === 'quarter' ? 'quarter' : 'side', flip: way === 'kiri' }
+  const shownFor = (m: Motion) => resolveView(c!, m.views && !m.views.includes(face.view) ? m.views.find((x) => c!.views[x]) ?? face.view : face.view)!
   const keep = async () => { if (!range) return; const n = name.trim(); if (!n) return toast('Beri nama gerakannya dulu.'); setSaved(await keepMotion(l, range[0], range[1] - 1, p.fps, n)); setName(''); toast(`${n} tersimpan, bisa dipakai tokoh lain dan project lain.`) }
   return (
     <Section title="Gerakan">
-      <label className="fld"><select aria-label="Jenis gerakan" value={group} onChange={(e) => setGroup((lastGroup = e.target.value as Motion['group']))}>{GROUPS.map((g) => <option key={g}>{g}</option>)}</select></label>
-      {group === 'Pindah' && <label className="fld">Arah<select value={dir} onChange={(e) => setDir((lastDir = e.target.value as Dir))}>{DIRS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>}
+      <label className="fld"><select aria-label="Jenis gerakan" value={group} onChange={(e) => setGroup((lastGroup = e.target.value as Group))}>{GROUPS.map((g) => <option key={g}>{g}</option>)}</select></label>
+      {aims && <label className="fld">Arah<select value={way} onChange={(e) => setDir((lastDir = e.target.value as Dir))}>{dirs.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label>}
       {loops && !range && <div className="row"><Num label="Lama" unit="dtk" min={0.5} max={600} step={0.5} digits={1} value={sec} onChange={(x) => setSec((lastSec = x))} /></div>}
-      {list.length > 0 && <div className="faces motions">{list.map((m) => <div key={m.id}><button onClick={() => applyMotion(l.id, m, dir, sec)}><MotionThumb m={m} rig={shown.rig} view={shown.name} flip={face.flip} />{m.label}</button>{group === 'Buatan sendiri' && <IconBtn n="close" s={11} label={`Hapus ${m.label} dari library`} onClick={() => { forgetMotion(m.id).then(setSaved, () => {}) }} />}</div>)}</div>}
+      {gears.length > 0 && <Check label={`Pasang ${gears.length > 1 ? 'bendanya' : gears[0]} juga`} value={gear} onChange={(x) => setGear((lastGear = x))} />}
+      {(group === 'Duduk' || group === 'Tidur' || rides) && <Check label="Langsung di posisinya" value={snap} onChange={(x) => setSnap((lastSnap = x))} />}
+      {list.length > 0 && <div className="faces motions">{list.map((m) => { const on = shownFor(m), off = deep && !!m.views; return <div key={m.id}><button disabled={off} title={off ? 'Gerakan ini hanya untuk arah kanan, kiri, atau di tempat' : undefined} onClick={() => applyMotion(l.id, m, way, sec, { gear, snap: snap && (group === 'Duduk' || group === 'Tidur' || rides) })}><MotionThumb m={m} rig={on.rig} view={on.name} flip={face.flip} />{m.label}</button>{group === 'Buatan sendiri' && <IconBtn n="close" s={11} label={`Hapus ${m.label} dari library`} onClick={() => { forgetMotion(m.id).then(setSaved, () => {}) }} />}</div> })}</div>}
       <p className="hint">{range ? `Dipasang mulai frame ${range[0]}${loops ? ` sampai ${range[1] - 1}` : ''}, sesuai tanda di timeline.` : 'Dipasang di posisi playhead, lalu playhead pindah ke akhir gerakan supaya bisa langsung disambung.'}</p>
       {group === 'Buatan sendiri' && (range ? <form className="row" onSubmit={(e) => { e.preventDefault(); keep() }}><input className="text" aria-label="Nama gerakan" placeholder="Nama gerakan" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn">Simpan</button></form>
         : <p className="hint">Untuk menyimpan gerakan buatan lu, tandai Awal dan Akhir bagiannya di timeline.</p>)}

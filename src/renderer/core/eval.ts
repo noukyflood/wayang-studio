@@ -32,7 +32,10 @@ export const evalPose = (keys: PoseKey[], f: number): Pose =>
   sample(keys, f, (a, b, t) => {
     const r: Pose['r'] = { ...a.r }
     if (t > 0) for (const k of new Set([...Object.keys(a.r), ...Object.keys(b.r)]) as Set<keyof Pose['r']>) r[k] = lerp(a.r[k] ?? 0, b.r[k] ?? 0, t)
-    return { r, hx: lerp(a.hx, b.hx, t), hy: lerp(a.hy, b.hy, t) }
+    const o: Pose = { r, hx: lerp(a.hx, b.hx, t), hy: lerp(a.hy, b.hy, t) }
+    if (a.s || b.s) { const s: Pose['s'] = {}; for (const k of new Set([...Object.keys(a.s ?? {}), ...Object.keys(b.s ?? {})]) as Set<keyof Pose['r']>) s[k] = lerp(a.s?.[k] ?? 1, b.s?.[k] ?? 1, t); o.s = s }
+    const over = t < 0.5 ? a.over : b.over; if (over?.length) o.over = [...over]
+    return o
   }) ?? { r: {}, hx: 0, hy: 0 }
 
 export const evalView = (keys: ViewKey[], f: number): View => {

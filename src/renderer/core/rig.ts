@@ -4,18 +4,24 @@ import { angle, apply, chain, clamp, dist, mul, rotate, rotateAt, scale, transla
 
 export type BoneMats = Record<Bone, Mat>
 
+/** Pendekkan sepanjang tulang, tebalnya tetap. */
+const stretch = (k: number, a: Pt, b: Pt): Mat => { const l = dist(a, b) || 1, x = (b.x - a.x) / l, y = (b.y - a.y) / l, m: Mat = [1 + (k - 1) * x * x, (k - 1) * x * y, (k - 1) * x * y, 1 + (k - 1) * y * y, 0, 0], q = apply(m, a); m[4] = a.x - q.x; m[5] = a.y - q.y; return m }
+
 /** Di sudut belakang kiri dan kanan tertukar di layar, jadi arah putar dibalik supaya pose yang sama tetap benar. */
 export const viewSign = (v: ViewName) => (v === 'back' ? -1 : 1)
 
 export function boneMatrices(rig: ViewRig, view: ViewName, pose: Pose, idle = 0): BoneMats {
-  const out = {} as BoneMats
+  const out = {} as BoneMats, stiff = {} as BoneMats // stiff: tanpa pemendekan, jadi anak tulangnya tidak ikut gepeng
   const sg = viewSign(view)
   for (const b of BONES) {
     const p = PARENT[b]
     let deg = (pose.r[b] ?? 0) * sg + (rig.bind[b] ?? 0)
     if (idle) deg += idle * (b === 'torso' ? 0.35 : b === 'head' ? -0.6 : b === 'armL' ? -0.9 : b === 'armR' ? 0.9 : 0)
     const local = rotateAt(deg, rig.joints[PIVOT[b]])
-    out[b] = p ? mul(out[p], local) : mul(translate(pose.hx * sg, pose.hy), local)
+    const at = rig.joints[PIVOT[b]], tip = rig.joints[TIP[b]], k = pose.s?.[b], j = p && pose.s?.[p]
+    let from = p ? stiff[p] : translate(pose.hx * sg, pose.hy)
+    if (p && j !== undefined && j !== null) { const a = rig.joints[PIVOT[p]], z = rig.joints[TIP[p]]; from = mul(from, translate((j - 1) * (z.x - a.x), (j - 1) * (z.y - a.y))) }
+    stiff[b] = mul(from, local); out[b] = k === undefined ? stiff[b] : mul(stiff[b], stretch(k, at, tip))
   }
   return out
 }
